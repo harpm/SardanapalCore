@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using Sardanapal.Contract.IModel;
 using Sardanapal.Contract.IRepository;
 using Sardanapal.Contract.IService;
+using Sardanapal.Domain.Attributes;
+using Sardanapal.Localization;
 using Sardanapal.ViewModel.Response;
 
 namespace Sardanapal.Service;
@@ -63,6 +65,36 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
 
             TVM model = _mapper.Map<TEntity, TVM>(fetchModel);
             result.Set(StatusCode.Succeeded, model);
+        });
+
+        return result;
+    }
+
+    public override async Task<IResponse<string>> ResolveTitle(TKey Id, CancellationToken ct = default)
+    {
+        IResponse<string> result = new Response<string>(ServiceName, OperationType.Fetch, _logger);
+
+        await result.FillAsync(async () =>
+        {
+            var entity = await _cacheRepository.FetchByIdAsync(Id, ct);
+
+            if (entity == null)
+            {
+                entity = await _repository.FetchByIdAsync(Id, ct);
+            }
+
+            if (entity == null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+            }
+            else if (EntityTitle.TryRead(entity, out string title, out string error))
+            {
+                result.Set(StatusCode.Succeeded, title);
+            }
+            else
+            {
+                result.Set(StatusCode.Failed, [error], error);
+            }
         });
 
         return result;

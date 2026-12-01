@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using Sardanapal.Contract.IModel;
 using Sardanapal.Contract.IRepository;
 using Sardanapal.Contract.IService;
+using Sardanapal.Domain.Attributes;
+using Sardanapal.Localization;
 using Sardanapal.Service.Utilities;
 using Sardanapal.Share.Helpers;
 using Sardanapal.ViewModel.Models;
@@ -55,6 +57,31 @@ public abstract class MemoryPanelServiceBase<TRepository, TKey, TEntity, TSearch
             data.List = list;
 
             result.Set(StatusCode.Succeeded, data);
+        });
+
+        return result;
+    }
+
+    public virtual async Task<IResponse<string>> ResolveTitle(TKey id, CancellationToken ct = default)
+    {
+        IResponse<string> result = new Response<string>(ServiceName, OperationType.Fetch, _logger);
+
+        await result.FillAsync(async () =>
+        {
+            TEntity entity = await _repository.FetchByIdAsync(id, ct);
+
+            if (entity == null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+            }
+            else if (EntityTitle.TryRead(entity, out string title, out string error))
+            {
+                result.Set(StatusCode.Succeeded, title);
+            }
+            else
+            {
+                result.Set(StatusCode.Failed, [error], error);
+            }
         });
 
         return result;
