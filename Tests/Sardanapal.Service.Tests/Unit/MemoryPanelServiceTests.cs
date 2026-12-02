@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Sardanapal.Contract.IModel;
+using Sardanapal.Domain.Attributes;
 using Sardanapal.Domain.Model;
 using Sardanapal.Service.Repository;
 using Sardanapal.ViewModel.Models;
@@ -14,9 +15,35 @@ namespace Sardanapal.Service.Tests.Unit;
 
 public class MemoryPanelServiceTests
 {
+    [EntityOptions(Title = nameof(Item.Name))]
     public class Item : BaseEntityModel<int>, IBaseEntityModel<int>
     {
         public string Name { get; set; }
+    }
+
+    public class UntitledItem : BaseEntityModel<int>, IBaseEntityModel<int>
+    {
+        public string Name { get; set; }
+    }
+
+    public class UntitledItemRepo : MemoryRepositoryBase<int, UntitledItem>
+    {
+    }
+
+    public class UntitledItemPanelService
+        : MemoryPanelServiceBase<UntitledItemRepo, int, UntitledItem, ItemSearchVM, ItemVM, ItemNewVM, ItemEditableVM>
+    {
+        public UntitledItemPanelService(UntitledItemRepo repository, IMapper mapper, ILogger logger)
+            : base(repository, mapper, logger)
+        {
+        }
+
+        protected override string ServiceName => "UntitledItemPanelService";
+
+        protected override IEnumerable<UntitledItem> Search(IEnumerable<UntitledItem> entities, ItemSearchVM searchVM)
+        {
+            return entities;
+        }
     }
 
     public class ItemVM
@@ -74,6 +101,58 @@ public class MemoryPanelServiceTests
         IMapper mapper = new Mapper(new MapperConfiguration(c => c.AddProfile<ItemProfile>()));
         ILogger logger = Substitute.For<ILogger>();
         return new ItemPanelService(repo, mapper, logger);
+    }
+
+    private static UntitledItemPanelService CreateUntitledService(out UntitledItemRepo repo)
+    {
+        repo = new UntitledItemRepo();
+        IMapper mapper = new Mapper(new MapperConfiguration(c => { }));
+        ILogger logger = Substitute.For<ILogger>();
+        return new UntitledItemPanelService(repo, mapper, logger);
+    }
+
+    [Fact]
+    public async Task ResolveTitle_ShouldReturnTitleProperty_WhenEntityExists()
+    {
+        // Arrange
+        ItemPanelService service = CreateService(out var repo);
+        await repo.AddAsync(new Item { Id = 1, Name = "alpha" });
+
+        // Act
+        IResponse<string> result = await service.ResolveTitle(1);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        result.Data.Should().Be("alpha");
+    }
+
+    [Fact]
+    public async Task ResolveTitle_ShouldReturnNotExists_WhenIdIsUnknown()
+    {
+        // Arrange
+        ItemPanelService service = CreateService(out _);
+
+        // Act
+        IResponse<string> result = await service.ResolveTitle(99);
+
+        // Assert
+        result.IsSuccess.Should().BeFalse();
+        result.StatusCode.Should().Be(StatusCode.NotExists);
+    }
+
+    [Fact]
+    public async Task ResolveTitle_ShouldFail_WhenEntityHasNoEntityOptions()
+    {
+        // Arrange
+        UntitledItemPanelService service = CreateUntitledService(out var repo);
+        await repo.AddAsync(new UntitledItem { Id = 1, Name = "alpha" });
+
+        // Act
+        IResponse<string> result = await service.ResolveTitle(1);
+
+        // Assert
+        result.IsSuccess.Should().BeFalse();
+        result.StatusCode.Should().Be(StatusCode.Failed);
     }
 
     private static XLWorkbook Parse(byte[] bytes)

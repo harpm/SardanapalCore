@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using Sardanapal.Contract.IModel;
 using Sardanapal.Contract.IRepository;
 using Sardanapal.Contract.IService;
+using Sardanapal.Domain.Attributes;
+using Sardanapal.Localization;
 using Sardanapal.Share.Helpers;
 using Sardanapal.ViewModel.Models;
 using Sardanapal.ViewModel.Response;
@@ -29,6 +31,31 @@ public abstract class PanelServiceBase<TRepository, TKey, TEntity, TSearchVM, TV
 
     public abstract Task<IResponse<GridVM<TKey, SelectOptionVM<TKey, object>>>>
         GetDictionary(GridSearchModelVM<TKey, TSearchVM> searchModel = null, CancellationToken ct = default);
+
+    public virtual async Task<IResponse<string>> ResolveTitle(TKey id, CancellationToken ct = default)
+    {
+        IResponse<string> result = new Response<string>(ServiceName, OperationType.Fetch, _logger);
+
+        await result.FillAsync(async () =>
+        {
+            TEntity entity = await _repository.FetchByIdAsync(id, ct);
+
+            if (entity == null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+            }
+            else if (EntityTitle.TryRead(entity, out string title, out string error))
+            {
+                result.Set(StatusCode.Succeeded, title);
+            }
+            else
+            {
+                result.Set(StatusCode.Failed, [error], error);
+            }
+        });
+
+        return result;
+    }
 
     public virtual async Task<IResponse<byte[]>> GetExcel<T>(GridSearchModelVM<TKey, TSearchVM> searchModel = null, CancellationToken ct = default)
         where T : class

@@ -6,6 +6,7 @@ using Sardanapal.Contract.IModel;
 using Sardanapal.ViewModel.Response;
 using Sardanapal.ViewModel.Models;
 using Sardanapal.Contract.IService;
+using Sardanapal.Domain.Attributes;
 using Sardanapal.Localization;
 using Sardanapal.Share.Extensions;
 using Sardanapal.Share.Helpers;
@@ -250,6 +251,38 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
             resultValue.List = list.ToList();
 
             result.Set(StatusCode.Succeeded, resultValue!);
+        });
+    }
+
+    public virtual async Task<IResponse<string>> ResolveTitle(TKey id, CancellationToken ct = default)
+    {
+        var result = new Response<string>(GetType().Name, OperationType.Fetch, _logger);
+
+        return await result.FillAsync(async () =>
+        {
+            string item = await GetCurrentDatabase()
+                .HashGetAsync(rKey, new RedisValue(id.ToString()));
+
+            if (string.IsNullOrWhiteSpace(item))
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+                return;
+            }
+
+            var model = JsonSerializer.Deserialize<TModel>(item);
+
+            if (model == null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+            }
+            else if (EntityTitle.TryRead(model, out string title, out string error))
+            {
+                result.Set(StatusCode.Succeeded, title);
+            }
+            else
+            {
+                result.Set(StatusCode.Failed, [error], error);
+            }
         });
     }
 

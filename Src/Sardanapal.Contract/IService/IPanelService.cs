@@ -13,5 +13,10 @@ public interface IPanelService<TKey, TSearchVM, TVM, TNewVM, TEditableVM>
 {
     Task<IResponse<GridVM<TKey, SelectOptionVM<TKey, object>>>> GetDictionary(GridSearchModelVM<TKey, TSearchVM> SearchModel = null, CancellationToken ct = default);
 
+    /// <summary>
+    /// Loads the entity by id and returns the value of the property named by <c>[EntityOptions(Title = ...)]</c>.
+    /// </summary>
+    Task<IResponse<string>> ResolveTitle(TKey id, CancellationToken ct = default);
+
     Task<IResponse<byte[]>> GetExcel<T>(GridSearchModelVM<TKey, TSearchVM> SearchModel = null, CancellationToken ct = default) where T : class;
 }
