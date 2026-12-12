@@ -66,6 +66,7 @@ public class SdValidation : ActionFilterAttribute
                     UserMessage = string.Join("\r\n", validationService.Messages.ToArray())
                 };
                 action.Result = new BadRequestObjectResult(response);
+                return;
             }
         }
         catch (Exception ex)
@@ -73,6 +74,7 @@ public class SdValidation : ActionFilterAttribute
 
             action.HttpContext.Response.StatusCode = (int)HttpStatusCode.BadRequest;
             action.Result = new BadRequestResult();
+            return;
         }
 
         await next();
