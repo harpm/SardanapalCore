@@ -27,7 +27,7 @@ public abstract class MemoryPanelServiceBase<TRepository, TKey, TEntity, TSearch
     protected MemoryPanelServiceBase(TRepository repository, IMapper mapper, ILogger logger)
         : base(repository, mapper, logger)
     {
-        
+
     }
 
     public virtual async Task<IResponse<GridVM<TKey, SelectOptionVM<TKey, object>>>>
@@ -46,6 +46,7 @@ public abstract class MemoryPanelServiceBase<TRepository, TKey, TEntity, TSearch
             var data = new GridVM<TKey, SelectOptionVM<TKey, object>>(searchModel);
 
             var entities = await _repository.FetchAllAsync(ct);
+            entities = entities.ApplyFilters(searchModel);
             entities = Search(entities, searchModel.Fields);
 
             data.SearchModel.TotalCount = entities.Count();

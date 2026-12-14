@@ -4,6 +4,7 @@ using System.Reflection;
 using Sardanapal.Contract.IModel;
 using Sardanapal.ViewModel.Models;
 using Sardanapal.Share.Extensions;
+using Sardanapal.Share.Filters;
 using Sardanapal.Domain.Attributes;
 using System.Linq.Expressions;
 
@@ -11,6 +12,32 @@ namespace Sardanapal.Service.Utilities;
 
 public static class EnumerableHelper
 {
+    public static IEnumerable<TEntity> ApplyFilters<TKey, TEntity>(this IEnumerable<TEntity> query, GridSearchModelVM<TKey> searchModel)
+        where TKey : IComparable<TKey>, IEquatable<TKey>
+        where TEntity : class
+    {
+        if (searchModel is null)
+        {
+            return query;
+        }
+
+        Expression<Func<TEntity, bool>>? filterPredicate = FilterExpressionBuilder.Build<TEntity>(searchModel.Filter);
+
+        if (filterPredicate is not null)
+        {
+            query = query.Where(filterPredicate.Compile());
+        }
+
+        Expression<Func<TEntity, bool>>? dynamicPredicate = FilterExpressionBuilder.BuildDynamicSearch<TEntity>(searchModel.DynamicField);
+
+        if (dynamicPredicate is not null)
+        {
+            query = query.Where(dynamicPredicate.Compile());
+        }
+
+        return query;
+    }
+
     public static IEnumerable<TEntity> Search<TKey, TEntity>(this IEnumerable<TEntity> query, GridSearchModelVM<TKey> searchModel = null)
         where TKey : IComparable<TKey>, IEquatable<TKey>
         where TEntity : IBaseEntityModel<TKey>

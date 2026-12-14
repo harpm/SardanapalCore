@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Sardanapal.Localization;
 using Xunit;
@@ -13,6 +14,42 @@ public class ResourceHelperTests
         Messages.NotExist.Should().NotBeNullOrEmpty();
         Messages.OperationCancelled.Should().NotBeNullOrEmpty();
         Messages.NotFoundByKey.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Messages_ShouldProvideNonEmptyFilterStrings()
+    {
+        Messages.FilterClauseFieldEmpty.Should().NotBeNullOrEmpty();
+        Messages.FilterUnknownField.Should().NotBeNullOrEmpty();
+        Messages.FilterFieldNotFilterable.Should().NotBeNullOrEmpty();
+        Messages.FilterOperatorNotSupported.Should().NotBeNullOrEmpty();
+        Messages.FilterValueNotConvertible.Should().NotBeNullOrEmpty();
+        Messages.FilterInItemNotConvertible.Should().NotBeNullOrEmpty();
+        Messages.FilterDynamicNoFilterableStringProperty.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Messages_ShouldProvidePersianTranslationsForFilterStrings()
+    {
+        // Arrange
+        CultureInfo originalCulture = Messages.Culture;
+        string neutralValue = Messages.FilterClauseFieldEmpty;
+
+        try
+        {
+            // Act
+            Messages.Culture = new CultureInfo("fa-IR");
+            string persianValue = Messages.FilterClauseFieldEmpty;
+
+            // Assert
+            persianValue.Should().NotBeNullOrEmpty();
+            persianValue.Should().NotBe(neutralValue);
+            persianValue.Should().Contain("خالی");
+        }
+        finally
+        {
+            Messages.Culture = originalCulture;
+        }
     }
 
     [Theory]

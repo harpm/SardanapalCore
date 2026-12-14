@@ -8,8 +8,8 @@
 		"Sardanapal.Http.Service",
 		"Sardanapal.RabbitMQ",
 		"Sardanapal.RedisCache",
-		"Sardanapal.Share",
 		"Sardanapal.Localization",
+		"Sardanapal.Share",
 		"Sardanapal.Validation",
 		"Sardanapal.ViewModel",
 		"Sardanapal.Service"

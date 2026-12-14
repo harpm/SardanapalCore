@@ -1,0 +1,500 @@
+// Licensed under the MIT license.
+
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Text.Json;
+using Sardanapal.Localization;
+
+namespace Sardanapal.Share.Filters;
+
+public static class FilterExpressionBuilder
+{
+    private static readonly BindingFlags PropertyBindingFlags = BindingFlags.Public | BindingFlags.Instance;
+
+    public static Expression<Func<T, bool>>? Build<T>(FilterGroupVM? filter)
+    {
+        if (filter is null || filter.IsEmpty())
+        {
+            return null;
+        }
+
+        ParameterExpression parameter = Expression.Parameter(typeof(T), "x");
+        Expression? body = BuildGroup<T>(filter, parameter);
+
+        if (body is null)
+        {
+            return null;
+        }
+
+        return Expression.Lambda<Func<T, bool>>(body, parameter);
+    }
+
+    public static Expression<Func<T, bool>>? BuildDynamicSearch<T>(string? dynamicField)
+    {
+        if (string.IsNullOrWhiteSpace(dynamicField))
+        {
+            return null;
+        }
+
+        ParameterExpression parameter = Expression.Parameter(typeof(T), "x");
+        MethodInfo containsMethod = GetInstanceContainsMethod();
+        Expression keyword = Expression.Constant(dynamicField);
+        Expression? body = null;
+
+        foreach (PropertyInfo property in typeof(T).GetProperties(PropertyBindingFlags))
+        {
+            if (property.PropertyType != typeof(string) || property.GetCustomAttribute<FilterableAttribute>() is null)
+            {
+                continue;
+            }
+
+            MethodCallExpression containsCall = Expression.Call(Expression.Property(parameter, property), containsMethod, keyword);
+            body = body is null ? containsCall : Expression.OrElse(body, containsCall);
+        }
+
+        if (body is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterDynamicNoFilterableStringProperty, typeof(T).Name));
+        }
+
+        return Expression.Lambda<Func<T, bool>>(body, parameter);
+    }
+
+    private static Expression? BuildGroup<T>(FilterGroupVM group, ParameterExpression parameter)
+    {
+        Expression? combined = null;
+
+        if (group.Clauses != null)
+        {
+            foreach (FilterClauseVM clause in group.Clauses)
+            {
+                Expression predicate = BuildClause<T>(clause, parameter);
+                combined = Combine(combined, predicate, group.Logic);
+            }
+        }
+
+        if (group.Groups != null)
+        {
+            foreach (FilterGroupVM subGroup in group.Groups)
+            {
+                if (subGroup.IsEmpty())
+                {
+                    continue;
+                }
+
+                Expression? predicate = BuildGroup<T>(subGroup, parameter);
+                combined = Combine(combined, predicate, group.Logic);
+            }
+        }
+
+        return combined;
+    }
+
+    private static Expression? Combine(Expression? current, Expression addition, FilterLogic logic)
+    {
+        if (current is null)
+        {
+            return addition;
+        }
+
+        return logic == FilterLogic.Or
+            ? Expression.OrElse(current, addition)
+            : Expression.AndAlso(current, addition);
+    }
+
+    private static Expression BuildClause<T>(FilterClauseVM clause, ParameterExpression parameter)
+    {
+        if (string.IsNullOrWhiteSpace(clause.Field))
+        {
+            throw new FilterExpressionException(Messages.FilterClauseFieldEmpty);
+        }
+
+        PropertyInfo? property = typeof(T).GetProperty(clause.Field, PropertyBindingFlags);
+
+        if (property is null || !property.CanRead)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterUnknownField, clause.Field, typeof(T).Name));
+        }
+
+        if (property.GetCustomAttribute<FilterableAttribute>() is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterFieldNotFilterable, clause.Field, typeof(T).Name));
+        }
+
+        try
+        {
+            return BuildOperatorExpression(clause, Expression.Property(parameter, property));
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterOperatorNotSupported, clause.Operator, clause.Field, property.PropertyType.Name), ex);
+        }
+    }
+
+    private static Expression BuildOperatorExpression(FilterClauseVM clause, MemberExpression member)
+    {
+        switch (clause.Operator)
+        {
+            case FilterOperator.Equals:
+            case FilterOperator.NotEquals:
+                return BuildEqualityExpression(clause, member);
+            case FilterOperator.Contains:
+            case FilterOperator.NotContains:
+            case FilterOperator.StartsWith:
+            case FilterOperator.EndsWith:
+                return BuildStringExpression(clause, member);
+            case FilterOperator.GreaterThan:
+                return BuildComparisonExpression(clause, member, ExpressionType.GreaterThan);
+            case FilterOperator.GreaterThanOrEqual:
+                return BuildComparisonExpression(clause, member, ExpressionType.GreaterThanOrEqual);
+            case FilterOperator.LessThan:
+                return BuildComparisonExpression(clause, member, ExpressionType.LessThan);
+            case FilterOperator.LessThanOrEqual:
+                return BuildComparisonExpression(clause, member, ExpressionType.LessThanOrEqual);
+            case FilterOperator.Between:
+                return BuildBetweenExpression(clause, member);
+            case FilterOperator.In:
+                return BuildInExpression(clause, member);
+            case FilterOperator.IsEmpty:
+            case FilterOperator.IsNotEmpty:
+                return BuildEmptyExpression(clause, member);
+            default:
+                throw new FilterExpressionException(string.Format(
+                    Messages.FilterOperatorUnknown, clause.Operator));
+        }
+    }
+
+    private static Expression BuildEqualityExpression(FilterClauseVM clause, MemberExpression member)
+    {
+        if (!TryCoerceValue(clause.Value, member.Type, out object? value))
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterValueNotConvertible, clause.Field, member.Type.Name));
+        }
+
+        Expression equality = Expression.Equal(member, Expression.Constant(value, member.Type));
+
+        return clause.Operator == FilterOperator.NotEquals
+            ? Expression.Not(equality)
+            : equality;
+    }
+
+    private static Expression BuildStringExpression(FilterClauseVM clause, MemberExpression member)
+    {
+        if (member.Type != typeof(string))
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterStringOperatorOnNonString, clause.Operator, clause.Field, member.Type.Name));
+        }
+
+        if (!TryCoerceValue(clause.Value, typeof(string), out object? value) || value is not string keyword)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterStringValueRequired, clause.Field));
+        }
+
+        MethodInfo method = clause.Operator switch
+        {
+            FilterOperator.StartsWith => GetInstanceStartsWithMethod(),
+            FilterOperator.EndsWith => GetInstanceEndsWithMethod(),
+            _ => GetInstanceContainsMethod()
+        };
+
+        MethodCallExpression call = Expression.Call(member, method, Expression.Constant(keyword, typeof(string)));
+
+        return clause.Operator == FilterOperator.NotContains
+            ? Expression.Not(call)
+            : call;
+    }
+
+    private static Expression BuildComparisonExpression(FilterClauseVM clause, MemberExpression member, ExpressionType nodeType)
+    {
+        if (!TryCoerceValue(clause.Value, member.Type, out object? value) || value is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterComparisonValueRequired, clause.Field, member.Type.Name));
+        }
+
+        return Expression.MakeBinary(nodeType, member, Expression.Constant(value, member.Type));
+    }
+
+    private static Expression BuildBetweenExpression(FilterClauseVM clause, MemberExpression member)
+    {
+        if (!TryCoerceValue(clause.Value, member.Type, out object? lower) || lower is null
+            || !TryCoerceValue(clause.UpperValue, member.Type, out object? upper) || upper is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterBetweenBoundsRequired, clause.Field, member.Type.Name));
+        }
+
+        BinaryExpression lowerBound = Expression.GreaterThanOrEqual(member, Expression.Constant(lower, member.Type));
+        BinaryExpression upperBound = Expression.LessThanOrEqual(member, Expression.Constant(upper, member.Type));
+
+        return Expression.AndAlso(lowerBound, upperBound);
+    }
+
+    private static Expression BuildInExpression(FilterClauseVM clause, MemberExpression member)
+    {
+        if (clause.Value is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterInValueRequired, clause.Field));
+        }
+
+        List<object?> values = CoerceList(clause, member.Type);
+
+        if (values.Count == 0)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterInNoValidValue, clause.Field, member.Type.Name));
+        }
+
+        Type listType = typeof(List<>).MakeGenericType(member.Type);
+        object? listInstance = Activator.CreateInstance(listType);
+
+        if (listInstance is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterInListCreateFailed, clause.Field));
+        }
+
+        System.Collections.IList list = (System.Collections.IList)listInstance;
+
+        foreach (object? value in values)
+        {
+            list.Add(value);
+        }
+
+        MethodInfo? containsMethod = listType.GetMethod(nameof(List<object>.Contains), new[] { member.Type });
+
+        if (containsMethod is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterInNotSupported, clause.Field, member.Type.Name));
+        }
+
+        return Expression.Call(Expression.Constant(list, listType), containsMethod, member);
+    }
+
+    private static Expression BuildEmptyExpression(FilterClauseVM clause, MemberExpression member)
+    {
+        Expression? isEmpty = member.Type == typeof(string)
+            ? BuildStringIsEmptyExpression(member)
+            : BuildNullableIsEmptyExpression(member);
+
+        if (isEmpty is null)
+        {
+            throw new FilterExpressionException(string.Format(
+                Messages.FilterEmptyOperatorType, clause.Operator, clause.Field, member.Type.Name));
+        }
+
+        return clause.Operator == FilterOperator.IsNotEmpty
+            ? Expression.Not(isEmpty)
+            : isEmpty;
+    }
+
+    private static Expression BuildStringIsEmptyExpression(MemberExpression member)
+    {
+        BinaryExpression isNull = Expression.Equal(member, Expression.Constant(null, typeof(string)));
+        BinaryExpression isEmptyString = Expression.Equal(member, Expression.Constant(string.Empty, typeof(string)));
+
+        return Expression.OrElse(isNull, isEmptyString);
+    }
+
+    private static Expression? BuildNullableIsEmptyExpression(MemberExpression member)
+    {
+        if (Nullable.GetUnderlyingType(member.Type) is null)
+        {
+            return null;
+        }
+
+        return Expression.Equal(member, Expression.Constant(null, member.Type));
+    }
+
+    private static List<object?> CoerceList(FilterClauseVM clause, Type targetType)
+    {
+        IEnumerable<object?>? rawItems = null;
+
+        if (clause.Value is JsonElement element && element.ValueKind == JsonValueKind.Array)
+        {
+            rawItems = element.EnumerateArray().Select(item => (object?)item);
+        }
+        else if (clause.Value is System.Collections.IEnumerable collection && clause.Value is not string)
+        {
+            rawItems = collection.Cast<object?>();
+        }
+
+        if (rawItems is null)
+        {
+            rawItems = new[] { clause.Value };
+        }
+
+        List<object?> values = new();
+
+        foreach (object? rawItem in rawItems)
+        {
+            if (!TryCoerceValue(rawItem, targetType, out object? value))
+            {
+                throw new FilterExpressionException(string.Format(
+                    Messages.FilterInItemNotConvertible, rawItem, clause.Field, targetType.Name));
+            }
+
+            values.Add(value);
+        }
+
+        return values;
+    }
+
+    private static bool TryCoerceValue(object? rawValue, Type targetType, out object? value)
+    {
+        value = null;
+        Type innerType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+
+        if (rawValue is null)
+        {
+            return Nullable.GetUnderlyingType(targetType) is not null || !targetType.IsValueType;
+        }
+
+        if (rawValue is JsonElement element)
+        {
+            return TryCoerceJsonElement(element, innerType, out value);
+        }
+
+        if (innerType.IsInstanceOfType(rawValue))
+        {
+            value = rawValue;
+            return true;
+        }
+
+        return TryCoercePlainValue(rawValue, innerType, out value);
+    }
+
+    private static bool TryCoerceJsonElement(JsonElement element, Type innerType, out object? value)
+    {
+        value = null;
+
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                return TryCoercePlainValue(element.GetString(), innerType, out value);
+            case JsonValueKind.Number:
+                return TryCoercePlainValue(element.GetRawText(), innerType, out value);
+            case JsonValueKind.True:
+            case JsonValueKind.False:
+                return TryCoercePlainValue(element.GetBoolean().ToString(), innerType, out value);
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryCoercePlainValue(object? rawValue, Type innerType, out object? value)
+    {
+        value = null;
+
+        if (rawValue is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (innerType == typeof(string))
+            {
+                value = Convert.ToString(rawValue, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (innerType.IsEnum)
+            {
+                value = rawValue is string enumName
+                    ? Enum.Parse(innerType, enumName, true)
+                    : Enum.ToObject(innerType, Convert.ChangeType(rawValue, Enum.GetUnderlyingType(innerType)
+                        , System.Globalization.CultureInfo.InvariantCulture));
+                return true;
+            }
+
+            if (innerType == typeof(Guid) && rawValue is string guidText)
+            {
+                value = Guid.Parse(guidText);
+                return true;
+            }
+
+            if (innerType == typeof(DateTime) && rawValue is string dateText)
+            {
+                value = DateTime.Parse(dateText, System.Globalization.CultureInfo.InvariantCulture
+                    , System.Globalization.DateTimeStyles.RoundtripKind);
+                return true;
+            }
+
+            if (innerType == typeof(DateTimeOffset) && rawValue is string offsetDateText)
+            {
+                value = DateTimeOffset.Parse(offsetDateText, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (innerType == typeof(TimeSpan) && rawValue is string timeText)
+            {
+                value = TimeSpan.Parse(timeText, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (innerType == typeof(DateOnly) && rawValue is string dateOnlyText)
+            {
+                value = DateOnly.Parse(dateOnlyText, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (innerType == typeof(TimeOnly) && rawValue is string timeOnlyText)
+            {
+                value = TimeOnly.Parse(timeOnlyText, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (innerType == typeof(char) && rawValue is string charText && charText.Length == 1)
+            {
+                value = charText[0];
+                return true;
+            }
+
+            if (rawValue is IConvertible)
+            {
+                value = Convert.ChangeType(rawValue, innerType, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static MethodInfo GetInstanceContainsMethod()
+    {
+        return typeof(string).GetMethods()
+            .Where(m => m.Name == nameof(string.Contains) && m.GetParameters().Length == 1
+                && m.GetParameters()[0].ParameterType == typeof(string))
+            .First();
+    }
+
+    private static MethodInfo GetInstanceStartsWithMethod()
+    {
+        return typeof(string).GetMethods()
+            .Where(m => m.Name == nameof(string.StartsWith) && m.GetParameters().Length == 1
+                && m.GetParameters()[0].ParameterType == typeof(string))
+            .First();
+    }
+
+    private static MethodInfo GetInstanceEndsWithMethod()
+    {
+        return typeof(string).GetMethods()
+            .Where(m => m.Name == nameof(string.EndsWith) && m.GetParameters().Length == 1
+                && m.GetParameters()[0].ParameterType == typeof(string))
+            .First();
+    }
+}

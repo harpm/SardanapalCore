@@ -21,7 +21,7 @@ Tests/
   Sardanapal.*.Tests         Test projects (xUnit), one per source project, with Unit/ & Integration/ subfolders
 Src/
   .editorconfig              C# style/naming rules (enforced: _camelCase private fields)
-  Sardanapal.Share           Shared utilities, extensions, types (no project refs)
+  Sardanapal.Share           -> Localization                  (shared utilities, extensions, types)
   Sardanapal.Localization   ResX translation resources (Messages.resx); no project refs
   Sardanapal.ViewModel      -> Localization, Share            (IResponse, GridVM, VMs)
   Sardanapal.Contract       -> ViewModel                     (IModel, IRepository, IService)
