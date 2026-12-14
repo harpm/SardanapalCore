@@ -54,8 +54,8 @@ public static class FilterExpressionBuilder
 
         if (body is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterDynamicNoFilterableStringProperty, typeof(T).Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterDynamicNoFilterableStringPropertyMessage(typeof(T).Name));
         }
 
         return Expression.Lambda<Func<T, bool>>(body, parameter);
@@ -114,14 +114,14 @@ public static class FilterExpressionBuilder
 
         if (property is null || !property.CanRead)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterUnknownField, clause.Field, typeof(T).Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterUnknownFieldMessage(clause.Field, typeof(T).Name));
         }
 
         if (property.GetCustomAttribute<FilterableAttribute>() is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterFieldNotFilterable, clause.Field, typeof(T).Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterFieldNotFilterableMessage(clause.Field, typeof(T).Name));
         }
 
         try
@@ -130,8 +130,8 @@ public static class FilterExpressionBuilder
         }
         catch (InvalidOperationException ex)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterOperatorNotSupported, clause.Operator, clause.Field, property.PropertyType.Name), ex);
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterOperatorNotSupportedMessage(clause.Operator, clause.Field, property.PropertyType.Name), ex);
         }
     }
 
@@ -163,8 +163,8 @@ public static class FilterExpressionBuilder
             case FilterOperator.IsNotEmpty:
                 return BuildEmptyExpression(clause, member);
             default:
-                throw new FilterExpressionException(string.Format(
-                    Messages.FilterOperatorUnknown, clause.Operator));
+                throw new FilterExpressionException(
+                    ResourceHelper.CreateFilterOperatorUnknownMessage(clause.Operator));
         }
     }
 
@@ -172,8 +172,8 @@ public static class FilterExpressionBuilder
     {
         if (!TryCoerceValue(clause.Value, member.Type, out object? value))
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterValueNotConvertible, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterValueNotConvertibleMessage(clause.Field, member.Type.Name));
         }
 
         Expression equality = Expression.Equal(member, Expression.Constant(value, member.Type));
@@ -187,14 +187,14 @@ public static class FilterExpressionBuilder
     {
         if (member.Type != typeof(string))
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterStringOperatorOnNonString, clause.Operator, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterStringOperatorOnNonStringMessage(clause.Operator, clause.Field, member.Type.Name));
         }
 
         if (!TryCoerceValue(clause.Value, typeof(string), out object? value) || value is not string keyword)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterStringValueRequired, clause.Field));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterStringValueRequiredMessage(clause.Field));
         }
 
         MethodInfo method = clause.Operator switch
@@ -215,8 +215,8 @@ public static class FilterExpressionBuilder
     {
         if (!TryCoerceValue(clause.Value, member.Type, out object? value) || value is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterComparisonValueRequired, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterComparisonValueRequiredMessage(clause.Field, member.Type.Name));
         }
 
         return Expression.MakeBinary(nodeType, member, Expression.Constant(value, member.Type));
@@ -227,8 +227,8 @@ public static class FilterExpressionBuilder
         if (!TryCoerceValue(clause.Value, member.Type, out object? lower) || lower is null
             || !TryCoerceValue(clause.UpperValue, member.Type, out object? upper) || upper is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterBetweenBoundsRequired, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterBetweenBoundsRequiredMessage(clause.Field, member.Type.Name));
         }
 
         BinaryExpression lowerBound = Expression.GreaterThanOrEqual(member, Expression.Constant(lower, member.Type));
@@ -241,16 +241,16 @@ public static class FilterExpressionBuilder
     {
         if (clause.Value is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterInValueRequired, clause.Field));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterInValueRequiredMessage(clause.Field));
         }
 
         List<object?> values = CoerceList(clause, member.Type);
 
         if (values.Count == 0)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterInNoValidValue, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterInNoValidValueMessage(clause.Field, member.Type.Name));
         }
 
         Type listType = typeof(List<>).MakeGenericType(member.Type);
@@ -258,8 +258,8 @@ public static class FilterExpressionBuilder
 
         if (listInstance is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterInListCreateFailed, clause.Field));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterInListCreateFailedMessage(clause.Field));
         }
 
         System.Collections.IList list = (System.Collections.IList)listInstance;
@@ -273,8 +273,8 @@ public static class FilterExpressionBuilder
 
         if (containsMethod is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterInNotSupported, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterInNotSupportedMessage(clause.Field, member.Type.Name));
         }
 
         return Expression.Call(Expression.Constant(list, listType), containsMethod, member);
@@ -288,8 +288,8 @@ public static class FilterExpressionBuilder
 
         if (isEmpty is null)
         {
-            throw new FilterExpressionException(string.Format(
-                Messages.FilterEmptyOperatorType, clause.Operator, clause.Field, member.Type.Name));
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterEmptyOperatorTypeMessage(clause.Operator, clause.Field, member.Type.Name));
         }
 
         return clause.Operator == FilterOperator.IsNotEmpty
@@ -339,8 +339,8 @@ public static class FilterExpressionBuilder
         {
             if (!TryCoerceValue(rawItem, targetType, out object? value))
             {
-                throw new FilterExpressionException(string.Format(
-                    Messages.FilterInItemNotConvertible, rawItem, clause.Field, targetType.Name));
+                throw new FilterExpressionException(
+                    ResourceHelper.CreateFilterInItemNotConvertibleMessage(rawItem, clause.Field, targetType.Name));
             }
 
             values.Add(value);

@@ -65,6 +65,29 @@ public class ResourceHelperTests
     }
 
     [Fact]
+    public void CreateFilterFieldNotFilterableMessage_ShouldInterpolateFieldAndType()
+    {
+        // Act
+        string message = ResourceHelper.CreateFilterFieldNotFilterableMessage("Price", "Product");
+
+        // Assert
+        message.Should().Contain("Price");
+        message.Should().Contain("Product");
+    }
+
+    [Fact]
+    public void CreateFilterOperatorNotSupportedMessage_ShouldInterpolateOperatorFieldAndType()
+    {
+        // Act
+        string message = ResourceHelper.CreateFilterOperatorNotSupportedMessage("GreaterThan", "Name", "String");
+
+        // Assert
+        message.Should().Contain("GreaterThan");
+        message.Should().Contain("Name");
+        message.Should().Contain("String");
+    }
+
+    [Fact]
     public void CreateRabbitMQMessageHandled_ShouldInterpolateIdAndDate()
     {
         // Act
