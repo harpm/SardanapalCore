@@ -1,8 +1,8 @@
 // Licensed under the MIT license.
 
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
+using System.Linq.Expressions;
 using Sardanapal.Localization;
 
 namespace Sardanapal.Share.Filters;
@@ -479,27 +479,33 @@ public static class FilterExpressionBuilder
         }
     }
 
-    private static MethodInfo GetInstanceContainsMethod()
-    {
-        return typeof(string).GetMethods()
+    private static readonly Lazy<MethodInfo> _instanceContainsMethod = new Lazy<MethodInfo>(typeof(string).GetMethods()
             .Where(m => m.Name == nameof(string.Contains) && m.GetParameters().Length == 1
                 && m.GetParameters()[0].ParameterType == typeof(string))
-            .First();
+            .First());
+
+    private static MethodInfo GetInstanceContainsMethod()
+    {
+        return _instanceContainsMethod.Value;
     }
+
+    private static readonly Lazy<MethodInfo> _instanceStartsWithMethod = new Lazy<MethodInfo>(typeof(string).GetMethods()
+            .Where(m => m.Name == nameof(string.StartsWith) && m.GetParameters().Length == 1
+                && m.GetParameters()[0].ParameterType == typeof(string))
+            .First());
 
     private static MethodInfo GetInstanceStartsWithMethod()
     {
-        return typeof(string).GetMethods()
-            .Where(m => m.Name == nameof(string.StartsWith) && m.GetParameters().Length == 1
-                && m.GetParameters()[0].ParameterType == typeof(string))
-            .First();
+        return _instanceStartsWithMethod.Value;
     }
+
+    private static readonly Lazy<MethodInfo> _instanceEndsWithMethod = new Lazy<MethodInfo>(typeof(string).GetMethods()
+            .Where(m => m.Name == nameof(string.EndsWith) && m.GetParameters().Length == 1
+                && m.GetParameters()[0].ParameterType == typeof(string))
+            .First());
 
     private static MethodInfo GetInstanceEndsWithMethod()
     {
-        return typeof(string).GetMethods()
-            .Where(m => m.Name == nameof(string.EndsWith) && m.GetParameters().Length == 1
-                && m.GetParameters()[0].ParameterType == typeof(string))
-            .First();
+        return _instanceEndsWithMethod.Value;
     }
 }
