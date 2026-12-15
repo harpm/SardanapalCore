@@ -443,6 +443,104 @@ public class FilterExpressionBuilderTests
     }
 
     [Fact]
+    public void NegatedGroup_ShouldInvertClauseResults()
+    {
+        var filter = new FilterGroupVM
+        {
+            Logic = FilterLogic.And,
+            Negate = true,
+            Clauses = new List<FilterClauseVM>
+            {
+                new() { Field = nameof(Product.Price), Operator = FilterOperator.LessThan, Value = 100 },
+                new() { Field = nameof(Product.Price), Operator = FilterOperator.GreaterThan, Value = 20 }
+            }
+        };
+
+        List<Product> result = Run(filter);
+
+        result.Should().HaveCount(2);
+        result.Should().OnlyContain(p => !(p.Price < 100 && p.Price > 20));
+    }
+
+    [Fact]
+    public void NegatedGroup_ShouldTreatNullNullableAsMatch()
+    {
+        var filter = new FilterGroupVM
+        {
+            Logic = FilterLogic.And,
+            Negate = true,
+            Clauses = new List<FilterClauseVM>
+            {
+                new() { Field = nameof(Product.Stock), Operator = FilterOperator.GreaterThan, Value = 3 },
+                new() { Field = nameof(Product.Stock), Operator = FilterOperator.LessThan, Value = 100 }
+            }
+        };
+
+        List<Product> result = Run(filter);
+
+        result.Should().HaveCount(2);
+        result.Should().OnlyContain(p => !(p.Stock > 3 && p.Stock < 100));
+        result.Should().Contain(p => p.Name == "apple" && p.Stock == null);
+    }
+
+    [Fact]
+    public void NegatedGroup_ShouldInvertOrLogic()
+    {
+        var filter = new FilterGroupVM
+        {
+            Logic = FilterLogic.Or,
+            Negate = true,
+            Clauses = new List<FilterClauseVM>
+            {
+                new() { Field = nameof(Product.Name), Operator = FilterOperator.StartsWith, Value = "app" },
+                new() { Field = nameof(Product.Name), Operator = FilterOperator.StartsWith, Value = "nov" }
+            }
+        };
+
+        List<Product> result = Run(filter);
+
+        result.Should().HaveCount(2);
+        result.Should().OnlyContain(p => !(p.Name!.StartsWith("app") || p.Name!.StartsWith("nov")));
+    }
+
+    [Fact]
+    public void NegatedGroup_ShouldCombineWithParentLogic()
+    {
+        var filter = new FilterGroupVM
+        {
+            Logic = FilterLogic.And,
+            Clauses = new List<FilterClauseVM>
+            {
+                new() { Field = nameof(Product.IsAvailable), Operator = FilterOperator.Equals, Value = true }
+            },
+            Groups = new List<FilterGroupVM>
+            {
+                new()
+                {
+                    Logic = FilterLogic.Or,
+                    Negate = true,
+                    Clauses = new List<FilterClauseVM>
+                    {
+                        new() { Field = nameof(Product.Price), Operator = FilterOperator.LessThan, Value = 20 },
+                        new() { Field = nameof(Product.Name), Operator = FilterOperator.Contains, Value = "xl" }
+                    }
+                }
+            }
+        };
+
+        List<Product> result = Run(filter);
+
+        result.Should().ContainSingle().Which.Name.Should().Be("hammer");
+        result.Should().OnlyContain(p => p.IsAvailable && !(p.Price < 20 || p.Name!.Contains("xl")));
+    }
+
+    [Fact]
+    public void Negate_OnEmptyGroup_ShouldBuildNull()
+    {
+        FilterExpressionBuilder.Build<Product>(new FilterGroupVM { Negate = true }).Should().BeNull();
+    }
+
+    [Fact]
     public void Build_ShouldThrow_WhenFieldIsUnknown()
     {
         var filter = new FilterGroupVM

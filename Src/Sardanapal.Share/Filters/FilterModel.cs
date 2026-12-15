@@ -37,6 +37,7 @@ public record FilterClauseVM
 public record FilterGroupVM
 {
     public FilterLogic Logic { get; set; } = FilterLogic.And;
+    public bool Negate { get; set; }
     public List<FilterClauseVM>? Clauses { get; set; }
     public List<FilterGroupVM>? Groups { get; set; }
 

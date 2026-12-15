@@ -88,6 +88,11 @@ public static class FilterExpressionBuilder
             }
         }
 
+        if (group.Negate && combined is not null)
+        {
+            combined = Expression.Not(combined);
+        }
+
         return combined;
     }
 

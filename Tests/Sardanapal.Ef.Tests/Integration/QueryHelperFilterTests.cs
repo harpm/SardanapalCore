@@ -229,6 +229,35 @@ public class QueryHelperFilterTests
     }
 
     [Fact]
+    public async Task ApplyFilters_ShouldTranslateNegatedGroupToSql()
+    {
+        // Arrange
+        FilterDbContext ctx = await SeedAsync(nameof(ApplyFilters_ShouldTranslateNegatedGroupToSql));
+
+        var searchModel = new GridSearchModelVM<int, TestSearchVM>
+        {
+            Filter = new FilterGroupVM
+            {
+                Logic = FilterLogic.And,
+                Negate = true,
+                Clauses = new List<FilterClauseVM>
+                {
+                    new() { Field = nameof(FilterItem.Price), Operator = FilterOperator.LessThan, Value = 100 },
+                    new() { Field = nameof(FilterItem.Price), Operator = FilterOperator.GreaterThan, Value = 12 }
+                }
+            }
+        };
+
+        // Act
+        IQueryable<FilterItem> query = ctx.Items.ApplyFilters<int, FilterItem>(searchModel);
+
+        // Assert
+        List<FilterItem> result = await query.ToListAsync();
+        result.Should().ContainSingle().Which.Id.Should().Be(2);
+        result.Should().OnlyContain(x => !(x.Price < 100 && x.Price > 12));
+    }
+
+    [Fact]
     public async Task ApplyFilters_ThenSearch_ShouldCountAndPageTheFilteredSet()
     {
         // Arrange
