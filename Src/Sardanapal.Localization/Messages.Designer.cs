@@ -61,6 +61,168 @@ namespace Sardanapal.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Filter bounds for field &apos;{0}&apos; must be convertible to non-null &apos;{1}&apos; values..
+        /// </summary>
+        public static string FilterBetweenBoundsRequired {
+            get {
+                return ResourceManager.GetString("FilterBetweenBoundsRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter clause field must not be null or empty..
+        /// </summary>
+        public static string FilterClauseFieldEmpty {
+            get {
+                return ResourceManager.GetString("FilterClauseFieldEmpty", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter value for comparison on field &apos;{0}&apos; must be convertible to a non-null &apos;{1}&apos; value..
+        /// </summary>
+        public static string FilterComparisonValueRequired {
+            get {
+                return ResourceManager.GetString("FilterComparisonValueRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Dynamic field search requires at least one [Filterable] string property on type &apos;{0}&apos;..
+        /// </summary>
+        public static string FilterDynamicNoFilterableStringProperty {
+            get {
+                return ResourceManager.GetString("FilterDynamicNoFilterableStringProperty", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;{0}&apos; requires a string or nullable property, but field &apos;{1}&apos; is of type &apos;{2}&apos;..
+        /// </summary>
+        public static string FilterEmptyOperatorType {
+            get {
+                return ResourceManager.GetString("FilterEmptyOperatorType", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter field &apos;{0}&apos; of type &apos;{1}&apos; is not marked as [Filterable]..
+        /// </summary>
+        public static string FilterFieldNotFilterable {
+            get {
+                return ResourceManager.GetString("FilterFieldNotFilterable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter value &apos;{0}&apos; for field &apos;{1}&apos; could not be converted to type &apos;{2}&apos;..
+        /// </summary>
+        public static string FilterInItemNotConvertible {
+            get {
+                return ResourceManager.GetString("FilterInItemNotConvertible", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Failed to create a value list for filter field &apos;{0}&apos;..
+        /// </summary>
+        public static string FilterInListCreateFailed {
+            get {
+                return ResourceManager.GetString("FilterInListCreateFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;In&apos; is not supported for field &apos;{0}&apos; of type &apos;{1}&apos;..
+        /// </summary>
+        public static string FilterInNotSupported {
+            get {
+                return ResourceManager.GetString("FilterInNotSupported", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;In&apos; on field &apos;{0}&apos; requires at least one value convertible to &apos;{1}&apos;..
+        /// </summary>
+        public static string FilterInNoValidValue {
+            get {
+                return ResourceManager.GetString("FilterInNoValidValue", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;In&apos; on field &apos;{0}&apos; requires a non-null value..
+        /// </summary>
+        public static string FilterInValueRequired {
+            get {
+                return ResourceManager.GetString("FilterInValueRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;{0}&apos; is not supported for field &apos;{1}&apos; of type &apos;{2}&apos;..
+        /// </summary>
+        public static string FilterOperatorNotSupported {
+            get {
+                return ResourceManager.GetString("FilterOperatorNotSupported", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;{0}&apos; is not supported..
+        /// </summary>
+        public static string FilterOperatorUnknown {
+            get {
+                return ResourceManager.GetString("FilterOperatorUnknown", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter operator &apos;{0}&apos; requires a string property, but field &apos;{1}&apos; is of type &apos;{2}&apos;..
+        /// </summary>
+        public static string FilterStringOperatorOnNonString {
+            get {
+                return ResourceManager.GetString("FilterStringOperatorOnNonString", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter value for string field &apos;{0}&apos; must be a non-null string..
+        /// </summary>
+        public static string FilterStringValueRequired {
+            get {
+                return ResourceManager.GetString("FilterStringValueRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter field &apos;{0}&apos; does not match a readable public instance property of type &apos;{1}&apos;..
+        /// </summary>
+        public static string FilterUnknownField {
+            get {
+                return ResourceManager.GetString("FilterUnknownField", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter value &apos;{0}&apos; for field &apos;{1}&apos; could not be converted to type &apos;{2}&apos;..
+        /// </summary>
+        public static string FilterValueConversionFailed {
+            get {
+                return ResourceManager.GetString("FilterValueConversionFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Filter value for field &apos;{0}&apos; could not be converted to type &apos;{1}&apos;..
+        /// </summary>
+        public static string FilterValueNotConvertible {
+            get {
+                return ResourceManager.GetString("FilterValueNotConvertible", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to An internal server error has been occured, our exprets are investigating the issue; Thanks for your patience..
         /// </summary>
         public static string InternalError {

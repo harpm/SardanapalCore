@@ -9,7 +9,9 @@ using Sardanapal.Contract.IService;
 using Sardanapal.Domain.Attributes;
 using Sardanapal.Localization;
 using Sardanapal.Share.Extensions;
+using Sardanapal.Share.Filters;
 using Sardanapal.Share.Helpers;
+using System.Linq.Expressions;
 
 namespace Sardanapal.RedisCache.Services;
 
@@ -71,6 +73,25 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         return list;
     }
 
+    protected virtual IEnumerable<TModel> ApplyGridFilters(IEnumerable<TModel> list, GridSearchModelVM<TKey, TSearchVM> model)
+    {
+        Expression<Func<TModel, bool>>? filterPredicate = FilterExpressionBuilder.Build<TModel>(model.Filter);
+
+        if (filterPredicate is not null)
+        {
+            list = list.Where(filterPredicate.Compile());
+        }
+
+        Expression<Func<TModel, bool>>? dynamicPredicate = FilterExpressionBuilder.BuildDynamicSearch<TModel>(model.DynamicField);
+
+        if (dynamicPredicate is not null)
+        {
+            list = list.Where(dynamicPredicate.Compile());
+        }
+
+        return list;
+    }
+
     public virtual async Task<IResponse<TVM>> Get(TKey id, CancellationToken ct = default)
     {
         var result = new Response<TVM>(GetType().Name, OperationType.Fetch, _logger);
@@ -107,7 +128,7 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
                 model.Fields = new();
 
             var resultValue = new GridVM<TKey, T>(model);
-            var items = await InternalGetAll();
+            var items = ApplyGridFilters(await InternalGetAll(), model);
             var list = Search(items, model.Fields)
                 .Select(x => mapper.Map<T>(x))
                 .SelectDynamicColumns(model.Columns);
@@ -242,7 +263,7 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
                 model.Fields = new();
 
             var resultValue = new GridVM<TKey, SelectOptionVM<TKey, object>>(model);
-            var items = await InternalGetAll();
+            var items = ApplyGridFilters(await InternalGetAll(), model);
 
             // TODO: Needs test
             var list = Search(items, model.Fields)

@@ -1,4 +1,6 @@
 
+using Sardanapal.Share.Filters;
+
 namespace Sardanapal.ViewModel.Models;
 
 public interface IGridSearchVM
@@ -22,6 +24,7 @@ public abstract record GridSearchModelVM<TKey> : IGridSearchVM
     public virtual int PageSize { get; set; } = 25;
     public virtual int TotalCount { get; set; }
     public virtual string[]? Columns { get; set; }
+    public virtual FilterGroupVM? Filter { get; set; }
     public virtual TKey LastIdentifier { get; set; }
 }
 

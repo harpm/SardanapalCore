@@ -26,7 +26,7 @@ public abstract class PanelServiceBase<TRepository, TKey, TEntity, TSearchVM, TV
     protected PanelServiceBase(TRepository repository, IMapper mapper, ILogger logger)
         : base(repository, mapper, logger)
     {
-        
+
     }
 
     public abstract Task<IResponse<GridVM<TKey, SelectOptionVM<TKey, object>>>>

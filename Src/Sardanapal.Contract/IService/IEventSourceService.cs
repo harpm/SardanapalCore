@@ -1,4 +1,4 @@
-﻿using Sardanapal.Contract.IModel;
+using Sardanapal.Contract.IModel;
 using Sardanapal.Share.EventArgModels;
 using Sardanapal.ViewModel.Response;
 

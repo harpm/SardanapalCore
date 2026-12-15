@@ -1,4 +1,4 @@
-﻿
+
 using FluentValidation;
 using Sardanapal.Contract.IService;
 

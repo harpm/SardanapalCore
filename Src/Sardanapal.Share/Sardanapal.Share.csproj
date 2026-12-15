@@ -10,4 +10,8 @@
 		<PackageReference Include="ClosedXML" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<ProjectReference Include="..\Sardanapal.Localization\Sardanapal.Localization.csproj" />
+	</ItemGroup>
+
 </Project>

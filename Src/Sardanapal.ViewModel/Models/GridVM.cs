@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.ViewModel.Models;
 
 public record GridVM<TKey, T>

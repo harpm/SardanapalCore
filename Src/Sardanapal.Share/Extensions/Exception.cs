@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.Share.Extensions;
 
 public static class Exceptions

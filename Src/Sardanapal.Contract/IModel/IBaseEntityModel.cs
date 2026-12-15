@@ -1,4 +1,4 @@
-﻿
+
 
 namespace Sardanapal.Contract.IModel;
 

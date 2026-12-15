@@ -1,4 +1,4 @@
-﻿
+
 using System.Net.Mail;
 
 namespace Sardanapal.Contract.IService;

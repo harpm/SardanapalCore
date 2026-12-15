@@ -104,6 +104,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             var data = new GridVM<TKey, T>(searchModel);
 
             var entities = await _repository.FetchAllAsync(ct);
+            entities = entities.ApplyFilters(searchModel);
             entities = Search(entities, searchModel.Fields);
 
             data.SearchModel.TotalCount = await entities.CountAsync(ct);
