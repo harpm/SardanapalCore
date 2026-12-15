@@ -180,7 +180,7 @@ public class Response<TValue> : IResponse<TValue>
             this._logger?.LogError(ex, Messages.InternalError);
             this.Set(StatusCode.Exception, ex, Messages.InternalError);
         }
-        
+
         return result;
     }
 

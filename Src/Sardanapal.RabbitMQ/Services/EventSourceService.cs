@@ -50,7 +50,7 @@ public abstract class EventSourceService<TKey, TModel> : IEventSourceService<TKe
     public async Task<IResponse<TKey>> Enqueue(OperationType queue, TModel model, CancellationToken ct = default)
     {
         IResponse<TKey> result = new Response<TKey>(serviceName, OperationType.Add, _logger);
-        
+
         if (model == null)
             throw new ArgumentNullException(nameof(model));
 
@@ -67,7 +67,7 @@ public abstract class EventSourceService<TKey, TModel> : IEventSourceService<TKe
 
             result.Set(StatusCode.Succeeded, model.Id);
         });
-        
+
         return result;
     }
 

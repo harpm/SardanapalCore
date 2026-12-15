@@ -1,4 +1,4 @@
-﻿
+
 using Sardanapal.Contract.IModel;
 using Sardanapal.ViewModel.Response;
 

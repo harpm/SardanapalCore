@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.Nobat.Share.Constants;
 
 public static class MediaTypes

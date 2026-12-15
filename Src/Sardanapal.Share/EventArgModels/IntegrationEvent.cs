@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.Share.EventArgModels;
 
 public abstract class IntegrationEvent

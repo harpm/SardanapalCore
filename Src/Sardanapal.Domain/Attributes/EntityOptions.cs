@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.Domain.Attributes;
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]

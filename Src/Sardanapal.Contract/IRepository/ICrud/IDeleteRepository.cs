@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.Contract.IRepository.ICrud;
 
 public interface IDeleteRepository<TKey>

@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.Contract.IModel;
 
 public interface IEntityModel<TKey, TUserKey> : IBaseEntityModel<TKey>, IDomainModel
