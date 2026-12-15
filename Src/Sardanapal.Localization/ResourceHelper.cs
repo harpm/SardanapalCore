@@ -95,6 +95,11 @@ public class ResourceHelper
         return string.Format(Messages.FilterUnknownField, field, typeName);
     }
 
+    public static string CreateFilterValueConversionFailedMessage(object value, string? field, string typeName)
+    {
+        return string.Format(Messages.FilterValueConversionFailed, value, field, typeName);
+    }
+
     public static string CreateFilterValueNotConvertibleMessage(string field, string typeName)
     {
         return string.Format(Messages.FilterValueNotConvertible, field, typeName);

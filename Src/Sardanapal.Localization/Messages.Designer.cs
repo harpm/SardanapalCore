@@ -205,6 +205,15 @@ namespace Sardanapal.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Filter value &apos;{0}&apos; for field &apos;{1}&apos; could not be converted to type &apos;{2}&apos;..
+        /// </summary>
+        public static string FilterValueConversionFailed {
+            get {
+                return ResourceManager.GetString("FilterValueConversionFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Filter value for field &apos;{0}&apos; could not be converted to type &apos;{1}&apos;..
         /// </summary>
         public static string FilterValueNotConvertible {

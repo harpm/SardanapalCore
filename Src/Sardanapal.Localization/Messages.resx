@@ -165,6 +165,9 @@
   <data name="FilterUnknownField" xml:space="preserve">
     <value>Filter field '{0}' does not match a readable public instance property of type '{1}'.</value>
   </data>
+  <data name="FilterValueConversionFailed" xml:space="preserve">
+    <value>Filter value '{0}' for field '{1}' could not be converted to type '{2}'.</value>
+  </data>
   <data name="FilterValueNotConvertible" xml:space="preserve">
     <value>Filter value for field '{0}' could not be converted to type '{1}'.</value>
   </data>

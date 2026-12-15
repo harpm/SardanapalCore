@@ -165,6 +165,9 @@
   <data name="FilterUnknownField" xml:space="preserve">
     <value>فیلد '{0}' با هیچ ویژگی نمونه عمومی قابل خواندن از نوع '{1}' مطابقت ندارد.</value>
   </data>
+  <data name="FilterValueConversionFailed" xml:space="preserve">
+    <value>مقدار فیلتر '{0}' برای فیلد '{1}' به نوع '{2}' قابل تبدیل نیست.</value>
+  </data>
   <data name="FilterValueNotConvertible" xml:space="preserve">
     <value>مقدار فیلتر برای فیلد '{0}' به نوع '{1}' قابل تبدیل نیست.</value>
   </data>

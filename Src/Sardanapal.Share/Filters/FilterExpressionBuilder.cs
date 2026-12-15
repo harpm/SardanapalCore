@@ -9,7 +9,7 @@ namespace Sardanapal.Share.Filters;
 
 public static class FilterExpressionBuilder
 {
-    private static readonly BindingFlags PropertyBindingFlags = BindingFlags.Public | BindingFlags.Instance;
+    private static readonly BindingFlags _propertyBindingFlags = BindingFlags.Public | BindingFlags.Instance;
 
     public static Expression<Func<T, bool>>? Build<T>(FilterGroupVM? filter)
     {
@@ -41,7 +41,7 @@ public static class FilterExpressionBuilder
         Expression keyword = Expression.Constant(dynamicField);
         Expression? body = null;
 
-        foreach (PropertyInfo property in typeof(T).GetProperties(PropertyBindingFlags))
+        foreach (PropertyInfo property in typeof(T).GetProperties(_propertyBindingFlags))
         {
             if (property.PropertyType != typeof(string) || property.GetCustomAttribute<FilterableAttribute>() is null)
             {
@@ -110,7 +110,7 @@ public static class FilterExpressionBuilder
             throw new FilterExpressionException(Messages.FilterClauseFieldEmpty);
         }
 
-        PropertyInfo? property = typeof(T).GetProperty(clause.Field, PropertyBindingFlags);
+        PropertyInfo? property = typeof(T).GetProperty(clause.Field, _propertyBindingFlags);
 
         if (property is null || !property.CanRead)
         {
@@ -170,7 +170,7 @@ public static class FilterExpressionBuilder
 
     private static Expression BuildEqualityExpression(FilterClauseVM clause, MemberExpression member)
     {
-        if (!TryCoerceValue(clause.Value, member.Type, out object? value))
+        if (!TryCoerceValue(clause.Value, member.Type, clause.Field, out object? value))
         {
             throw new FilterExpressionException(
                 ResourceHelper.CreateFilterValueNotConvertibleMessage(clause.Field, member.Type.Name));
@@ -191,7 +191,7 @@ public static class FilterExpressionBuilder
                 ResourceHelper.CreateFilterStringOperatorOnNonStringMessage(clause.Operator, clause.Field, member.Type.Name));
         }
 
-        if (!TryCoerceValue(clause.Value, typeof(string), out object? value) || value is not string keyword)
+        if (!TryCoerceValue(clause.Value, typeof(string), clause.Field, out object? value) || value is not string keyword)
         {
             throw new FilterExpressionException(
                 ResourceHelper.CreateFilterStringValueRequiredMessage(clause.Field));
@@ -213,7 +213,7 @@ public static class FilterExpressionBuilder
 
     private static Expression BuildComparisonExpression(FilterClauseVM clause, MemberExpression member, ExpressionType nodeType)
     {
-        if (!TryCoerceValue(clause.Value, member.Type, out object? value) || value is null)
+        if (!TryCoerceValue(clause.Value, member.Type, clause.Field, out object? value) || value is null)
         {
             throw new FilterExpressionException(
                 ResourceHelper.CreateFilterComparisonValueRequiredMessage(clause.Field, member.Type.Name));
@@ -224,8 +224,8 @@ public static class FilterExpressionBuilder
 
     private static Expression BuildBetweenExpression(FilterClauseVM clause, MemberExpression member)
     {
-        if (!TryCoerceValue(clause.Value, member.Type, out object? lower) || lower is null
-            || !TryCoerceValue(clause.UpperValue, member.Type, out object? upper) || upper is null)
+        if (!TryCoerceValue(clause.Value, member.Type, clause.Field, out object? lower) || lower is null
+            || !TryCoerceValue(clause.UpperValue, member.Type, clause.Field, out object? upper) || upper is null)
         {
             throw new FilterExpressionException(
                 ResourceHelper.CreateFilterBetweenBoundsRequiredMessage(clause.Field, member.Type.Name));
@@ -337,7 +337,7 @@ public static class FilterExpressionBuilder
 
         foreach (object? rawItem in rawItems)
         {
-            if (!TryCoerceValue(rawItem, targetType, out object? value))
+            if (!TryCoerceValue(rawItem, targetType, clause.Field, out object? value))
             {
                 throw new FilterExpressionException(
                     ResourceHelper.CreateFilterInItemNotConvertibleMessage(rawItem, clause.Field, targetType.Name));
@@ -349,7 +349,7 @@ public static class FilterExpressionBuilder
         return values;
     }
 
-    private static bool TryCoerceValue(object? rawValue, Type targetType, out object? value)
+    private static bool TryCoerceValue(object? rawValue, Type targetType, string? field, out object? value)
     {
         value = null;
         Type innerType = Nullable.GetUnderlyingType(targetType) ?? targetType;
@@ -361,7 +361,7 @@ public static class FilterExpressionBuilder
 
         if (rawValue is JsonElement element)
         {
-            return TryCoerceJsonElement(element, innerType, out value);
+            return TryCoerceJsonElement(element, innerType, field, out value);
         }
 
         if (innerType.IsInstanceOfType(rawValue))
@@ -370,28 +370,28 @@ public static class FilterExpressionBuilder
             return true;
         }
 
-        return TryCoercePlainValue(rawValue, innerType, out value);
+        return TryCoercePlainValue(rawValue, innerType, field, out value);
     }
 
-    private static bool TryCoerceJsonElement(JsonElement element, Type innerType, out object? value)
+    private static bool TryCoerceJsonElement(JsonElement element, Type innerType, string? field, out object? value)
     {
         value = null;
 
         switch (element.ValueKind)
         {
             case JsonValueKind.String:
-                return TryCoercePlainValue(element.GetString(), innerType, out value);
+                return TryCoercePlainValue(element.GetString(), innerType, field, out value);
             case JsonValueKind.Number:
-                return TryCoercePlainValue(element.GetRawText(), innerType, out value);
+                return TryCoercePlainValue(element.GetRawText(), innerType, field, out value);
             case JsonValueKind.True:
             case JsonValueKind.False:
-                return TryCoercePlainValue(element.GetBoolean().ToString(), innerType, out value);
+                return TryCoercePlainValue(element.GetBoolean().ToString(), innerType, field, out value);
             default:
                 return false;
         }
     }
 
-    private static bool TryCoercePlainValue(object? rawValue, Type innerType, out object? value)
+    private static bool TryCoercePlainValue(object? rawValue, Type innerType, string? field, out object? value)
     {
         value = null;
 
@@ -468,9 +468,14 @@ public static class FilterExpressionBuilder
 
             return false;
         }
-        catch (Exception)
+        catch (OperationCanceledException)
         {
-            return false;
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new FilterExpressionException(
+                ResourceHelper.CreateFilterValueConversionFailedMessage(rawValue, field, innerType.Name), exception);
         }
     }
 
