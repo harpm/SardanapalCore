@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Sardanapal.Contract.IModel;
 using Sardanapal.Domain.Model;
 using Sardanapal.Ef.Helper;
+using Sardanapal.Ef.Translation;
 using Sardanapal.Share.Filters;
 using Sardanapal.ViewModel.Models;
 using Xunit;
@@ -49,6 +50,7 @@ public class QueryHelperFilterTests
         await connection.OpenAsync();
         var options = new DbContextOptionsBuilder<FilterDbContext>()
             .UseSqlite(connection)
+            .UseSdStringComparisonTranslator()
             .Options;
         var ctx = new FilterDbContext(options);
         await ctx.Database.EnsureCreatedAsync();

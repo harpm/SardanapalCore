@@ -37,8 +37,6 @@ public static class FilterExpressionBuilder
         }
 
         ParameterExpression parameter = Expression.Parameter(typeof(T), "x");
-        MethodInfo containsMethod = GetInstanceContainsMethod();
-        Expression keyword = Expression.Constant(dynamicField);
         Expression? body = null;
 
         foreach (PropertyInfo property in typeof(T).GetProperties(_propertyBindingFlags))
@@ -48,7 +46,7 @@ public static class FilterExpressionBuilder
                 continue;
             }
 
-            MethodCallExpression containsCall = Expression.Call(Expression.Property(parameter, property), containsMethod, keyword);
+            MethodCallExpression containsCall = BuildIgnoreCaseContainsCall(Expression.Property(parameter, property), dynamicField);
             body = body is null ? containsCall : Expression.OrElse(body, containsCall);
         }
 
@@ -202,18 +200,23 @@ public static class FilterExpressionBuilder
                 ResourceHelper.CreateFilterStringValueRequiredMessage(clause.Field));
         }
 
-        MethodInfo method = clause.Operator switch
+        MethodCallExpression call = clause.Operator switch
         {
-            FilterOperator.StartsWith => GetInstanceStartsWithMethod(),
-            FilterOperator.EndsWith => GetInstanceEndsWithMethod(),
-            _ => GetInstanceContainsMethod()
+            FilterOperator.StartsWith => Expression.Call(member, GetInstanceStartsWithMethod(), Expression.Constant(keyword, typeof(string))),
+            FilterOperator.EndsWith => Expression.Call(member, GetInstanceEndsWithMethod(), Expression.Constant(keyword, typeof(string))),
+            _ => BuildIgnoreCaseContainsCall(member, keyword)
         };
-
-        MethodCallExpression call = Expression.Call(member, method, Expression.Constant(keyword, typeof(string)));
 
         return clause.Operator == FilterOperator.NotContains
             ? Expression.Not(call)
             : call;
+    }
+
+    private static MethodCallExpression BuildIgnoreCaseContainsCall(Expression instance, string keyword)
+    {
+        return Expression.Call(instance, GetInstanceContainsMethod()
+            , Expression.Constant(keyword, typeof(string))
+            , Expression.Constant(StringComparison.OrdinalIgnoreCase, typeof(StringComparison)));
     }
 
     private static Expression BuildComparisonExpression(FilterClauseVM clause, MemberExpression member, ExpressionType nodeType)
@@ -485,8 +488,9 @@ public static class FilterExpressionBuilder
     }
 
     private static readonly Lazy<MethodInfo> _instanceContainsMethod = new Lazy<MethodInfo>(typeof(string).GetMethods()
-            .Where(m => m.Name == nameof(string.Contains) && m.GetParameters().Length == 1
-                && m.GetParameters()[0].ParameterType == typeof(string))
+            .Where(m => m.Name == nameof(string.Contains) && m.GetParameters().Length == 2
+                && m.GetParameters()[0].ParameterType == typeof(string)
+                && m.GetParameters()[1].ParameterType == typeof(StringComparison))
             .First());
 
     private static MethodInfo GetInstanceContainsMethod()

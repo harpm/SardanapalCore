@@ -164,6 +164,23 @@ public class FilterExpressionBuilderTests
     }
 
     [Fact]
+    public void Contains_ShouldMatchIgnoringCase()
+    {
+        var filter = new FilterGroupVM
+        {
+            Clauses = new List<FilterClauseVM>
+            {
+                new() { Field = nameof(Product.Name), Operator = FilterOperator.Contains, Value = "HAM" }
+            }
+        };
+
+        List<Product> result = Run(filter);
+
+        result.Should().HaveCount(2);
+        result.Should().OnlyContain(p => p.Name!.Contains("ham", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void StartsWith_And_EndsWith_ShouldFilterStringBounds()
     {
         var filter = new FilterGroupVM
@@ -720,6 +737,17 @@ public class FilterExpressionBuilderTests
         List<Product> result = data.Where(predicate!.Compile()).ToList();
 
         result.Should().ContainSingle().Which.Name.Should().Be("hammer");
+    }
+
+    [Fact]
+    public void BuildDynamicSearch_ShouldMatchIgnoringCase()
+    {
+        Expression<Func<Product, bool>>? predicate = FilterExpressionBuilder.BuildDynamicSearch<Product>("HAM");
+        predicate.Should().NotBeNull();
+
+        List<Product> result = CreateProducts().Where(predicate!.Compile()).ToList();
+
+        result.Should().HaveCount(2);
     }
 
     [Fact]
