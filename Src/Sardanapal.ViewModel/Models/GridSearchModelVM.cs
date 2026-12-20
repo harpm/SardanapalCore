@@ -5,8 +5,8 @@ namespace Sardanapal.ViewModel.Models;
 
 public interface IGridSearchVM
 {
-    string DynamicField { get; set; }
-    string SortId { get; set; }
+    string? DynamicField { get; set; }
+    string? SortId { get; set; }
     bool SortAscending { get; set; }
     int PageIndex { get; set; }
     int PageSize { get; set; }
@@ -17,8 +17,8 @@ public interface IGridSearchVM
 public abstract record GridSearchModelVM<TKey> : IGridSearchVM
     where TKey : IComparable<TKey>, IEquatable<TKey>
 {
-    public virtual string DynamicField { get; set; }
-    public virtual string SortId { get; set; }
+    public virtual string? DynamicField { get; set; }
+    public virtual string? SortId { get; set; }
     public virtual bool SortAscending { get; set; } = true;
     public virtual int PageIndex { get; set; }
     public virtual int PageSize { get; set; } = 25;

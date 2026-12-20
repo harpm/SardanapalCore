@@ -43,7 +43,7 @@ public static class QueryHelper
         if (searchModel == null)
             return query;
 
-        string sortId = searchModel.SortId;
+        string? sortId = searchModel.SortId;
         if (string.IsNullOrWhiteSpace(sortId))
         {
             var opt = (EntityOptions)typeof(TEntity).GetCustomAttribute(typeof(EntityOptions));
