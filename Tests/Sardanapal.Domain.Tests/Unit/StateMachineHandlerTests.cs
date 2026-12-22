@@ -109,7 +109,7 @@ namespace Sardanapal.Domain.Tests.Unit
         public async Task TransitionEventsAwaitSubscribersInOrderAndSkipRejectedTransitions()
         {
             Invoice invoice = new();
-            InvoiceHandler handler = new();
+            IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler();
             using CancellationTokenSource cancellation = new();
             List<HookCall> calls = [];
 

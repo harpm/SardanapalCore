@@ -180,7 +180,7 @@ namespace Sardanapal.Ef.Tests.Integration
             IMapper mapper = new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
             EFDatabaseManager<InvoiceContext> manager = new(context);
             InvoiceRepository repository = new(context);
-            InvoiceHandler handler = new(context, failAfterWrite: false);
+            IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler(context, failAfterWrite: false);
             if (failSubscriber)
             {
                 handler.AfterTransition += async (transition, ct) =>
@@ -310,7 +310,8 @@ namespace Sardanapal.Ef.Tests.Integration
 
         private sealed class InvoiceRepository(InvoiceContext context) : EFRepositoryBase<InvoiceContext, int, Invoice>(context);
 
-        private sealed class InvoiceCrudService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper, InvoiceHandler handler)
+        private sealed class InvoiceCrudService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper,
+            IStateMachineHandler<Invoice, InvoiceState> handler)
             : EFStatableCrudServiceBase<EFDatabaseManager<InvoiceContext>, InvoiceRepository, int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>(
                 manager, repository, mapper, NullLogger.Instance, handler)
         {
@@ -322,7 +323,8 @@ namespace Sardanapal.Ef.Tests.Integration
             }
         }
 
-        private sealed class InvoicePanelService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper, InvoiceHandler handler)
+        private sealed class InvoicePanelService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper,
+            IStateMachineHandler<Invoice, InvoiceState> handler)
             : EFStatablePanelServiceBase<EFDatabaseManager<InvoiceContext>, InvoiceRepository, int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>(
                 manager, repository, mapper, NullLogger.Instance, handler)
         {

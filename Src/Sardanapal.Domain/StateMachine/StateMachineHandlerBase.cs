@@ -7,7 +7,7 @@ namespace Sardanapal.Domain.StateMachine
     /// roll back the transaction and reload or discard the entity instance before reusing it.
     /// The caller serializes access to the entity instance and handles persistence concurrency.
     /// </remarks>
-    public abstract class StateMachineHandlerBase<TEntity, TState>
+    public abstract class StateMachineHandlerBase<TEntity, TState> : IStateMachineHandler<TEntity, TState>
         where TEntity : class
         where TState : struct, Enum
     {

@@ -58,6 +58,12 @@ The calling service can subscribe to `BeforeTransition` and `AfterTransition` on
 
 ### EF CRUD and panel services
 
+Register your concrete handler with dependency injection and inject `IStateMachineHandler<TEntity, TState>` into the service. The interface exposes state queries, initialization, transitions, edit checks, and both transition events.
+
+```csharp
+services.AddScoped<IStateMachineHandler<Invoice, InvoiceState>, InvoiceHandler>();
+```
+
 Implement `IStatableEntity<TState>` on the entity and derive your service from `EFStatableCrudServiceBase` or `EFStatablePanelServiceBase`. The bases keep the existing CRUD and panel interfaces and accept the entity's state machine in their constructor. Override `CanEditAsync` on the state machine to allow edits in the intended states. The services check that policy before mapping an edit and preserve the stored state through the mapping. An entity can implement the interface setter explicitly to keep its public state setter private.
 
 Use `Add(model, ct)` to let the handler select the sole eligible initial state. If several states qualify, `Add` throws `InitialStateSelectionRequiredException<TState>` with the eligible states. Pass the caller's choice to `Add(model, initialState, ct)`. Both overloads use the handler's `GetInitialStates` rules through `InitializeAsync`. An ineligible choice returns a failed response. The service initializes and saves the entity in one transaction. If the caller already opened a transaction, the caller remains responsible for committing or rolling it back.

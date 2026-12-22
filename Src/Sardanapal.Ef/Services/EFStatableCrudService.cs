@@ -25,7 +25,7 @@ namespace Sardanapal.Service
         private readonly EFStatableServiceOperations<TKey, TEntity, TState> _statable;
 
         protected EFStatableCrudServiceBase(TEFDatabaseManager dbManager, TRepository repository, IMapper mapper,
-            ILogger logger, StateMachineHandlerBase<TEntity, TState> stateMachine)
+            ILogger logger, IStateMachineHandler<TEntity, TState> stateMachine)
             : base(dbManager, repository, mapper, logger)
         {
             _statable = new(dbManager, repository, mapper, logger, stateMachine);

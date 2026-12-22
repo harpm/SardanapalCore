@@ -12,12 +12,12 @@ namespace Sardanapal.Service
 {
     internal sealed class EFStatableServiceOperations<TKey, TEntity, TState>(
         IEFDatabaseManager databaseManager, IEFCrudRepository<TKey, TEntity> repository, IMapper mapper,
-        ILogger logger, StateMachineHandlerBase<TEntity, TState> stateMachine)
+        ILogger logger, IStateMachineHandler<TEntity, TState> stateMachine)
         where TKey : IComparable<TKey>, IEquatable<TKey>
         where TEntity : class, IBaseEntityModel<TKey>, IStatableEntity<TState>, new()
         where TState : struct, Enum
     {
-        private readonly StateMachineHandlerBase<TEntity, TState> _stateMachine = stateMachine ?? throw new ArgumentNullException(nameof(stateMachine));
+        private readonly IStateMachineHandler<TEntity, TState> _stateMachine = stateMachine ?? throw new ArgumentNullException(nameof(stateMachine));
 
         internal async Task<IResponse<TKey>> AddAsync<TNewVM>(
             string serviceName, TNewVM model, TState? initialState, Func<TEntity, Task> fillEntityKey, CancellationToken ct)

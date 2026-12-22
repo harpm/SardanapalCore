@@ -36,7 +36,7 @@ namespace Sardanapal.Domain.StateMachine
 
     public sealed class TransitionResult<TState> where TState : struct, Enum
     {
-        internal TransitionResult(TransitionStatus status, TState? state, IReadOnlyList<TState>? eligibleInitialStates = null)
+        public TransitionResult(TransitionStatus status, TState? state, IReadOnlyList<TState>? eligibleInitialStates = null)
         {
             Status = status;
             State = state;
