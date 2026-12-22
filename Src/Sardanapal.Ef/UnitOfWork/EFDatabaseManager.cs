@@ -14,6 +14,8 @@ public class EFDatabaseManager<TUnitOfWork> : IEFDatabaseManager
         _context = dbContext;
     }
 
+    public bool HasActiveTransaction => _context.Database.CurrentTransaction is not null;
+
     public virtual IDbContextTransaction CreatTransaction()
     {
         return _context.Database.BeginTransaction();
