@@ -1,0 +1,334 @@
+using AutoMapper;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
+using Sardanapal.Contract.IModel;
+using Sardanapal.Contract.IService;
+using Sardanapal.Domain.StateMachine;
+using Sardanapal.Ef.Repository;
+using Sardanapal.Ef.UnitOfWork;
+using Sardanapal.Service;
+using Sardanapal.ViewModel.Response;
+using Xunit;
+
+namespace Sardanapal.Ef.Tests.Integration
+{
+    public class StateMachineTransactionTests
+    {
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task StatableServicesUseStateMachineForOrdinaryCreateAndEdit(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            IStatableCrudService<int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel> service =
+                CreateService(context, panel);
+            ICrudService<int, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel> crud = service;
+
+            InitialStateSelectionRequiredException<InvoiceState> missing =
+                await Assert.ThrowsAsync<InitialStateSelectionRequiredException<InvoiceState>>(() => crud.Add(new() { LineCount = 2 }));
+            Assert.Equal([InvoiceState.Draft, InvoiceState.ImportedDraft], missing.AvailableStates);
+            Assert.Equal(1, await context.Invoices.CountAsync());
+
+            IResponse<int> sole = await crud.Add(new() { LineCount = 1, State = InvoiceState.Finalized });
+            Assert.True(sole.IsSuccess);
+            Assert.Equal(InvoiceState.Draft, (await context.Invoices.FindAsync(sole.Data))!.State);
+
+            IResponse<int> selected = await service.Add(new() { LineCount = 2 }, InvoiceState.ImportedDraft, default);
+            Assert.True(selected.IsSuccess);
+            Invoice invoice = (await context.Invoices.FindAsync(selected.Data))!;
+            Assert.Equal(InvoiceState.ImportedDraft, invoice.State);
+
+            IResponse<int> rejected = await service.Add(new() { LineCount = 1 }, InvoiceState.ImportedDraft, default);
+            Assert.Equal(StatusCode.Failed, rejected.StatusCode);
+            Assert.Equal(3, await context.Invoices.CountAsync());
+
+            Assert.True((await crud.Edit(invoice.Id, new() { LineCount = 3, State = InvoiceState.Finalized })).IsSuccess);
+            Assert.Equal(InvoiceState.ImportedDraft, invoice.State);
+            Assert.Equal(3, invoice.LineCount);
+
+            invoice.ApplyState(InvoiceState.Finalized);
+            await context.SaveChangesAsync();
+            Assert.Equal(StatusCode.Forbidden, (await crud.Edit(invoice.Id, new() { LineCount = 9, State = InvoiceState.Draft })).StatusCode);
+            Assert.Equal(3, invoice.LineCount);
+            Assert.Equal(InvoiceState.Finalized, invoice.State);
+        }
+
+        [Fact]
+        public async Task StatableCreateUsesTheCallersExistingTransaction()
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using (InvoiceContext context = new(options))
+            {
+                await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
+                var service = CreateService(context, panel: false);
+                Assert.True((await service.Add(new() { LineCount = 2 }, InvoiceState.ImportedDraft, default)).IsSuccess);
+                Assert.Equal(2, await context.Invoices.CountAsync());
+                await transaction.RollbackAsync();
+            }
+
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(1, await verification.Invoices.CountAsync());
+        }
+
+        [Fact]
+        public async Task StatableCreateRollsBackWhenAnAfterTransitionSubscriberFails()
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using (InvoiceContext context = new(options))
+            {
+                var service = CreateService(context, panel: false, failSubscriber: true);
+                IResponse<int> response = await service.Add(new() { LineCount = 1 });
+                Assert.Equal(StatusCode.Exception, response.StatusCode);
+            }
+
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(1, await verification.Invoices.CountAsync());
+            Assert.Empty(await verification.History.ToListAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CallerCommitsOrRollsBackStateAndHookWritesTogether(bool failAfterWrite)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+
+            await using (InvoiceContext context = new(options))
+            {
+                await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
+                Invoice invoice = await context.Invoices.SingleAsync();
+                InvoiceHandler handler = new(context, failAfterWrite);
+
+                if (failAfterWrite)
+                {
+                    await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                        await handler.TransitionAsync(invoice, InvoiceState.Finalized));
+                    await transaction.RollbackAsync();
+                }
+                else
+                {
+                    Assert.Equal(TransitionStatus.Applied, (await handler.TransitionAsync(invoice, InvoiceState.Finalized)).Status);
+                    await context.SaveChangesAsync();
+                    await transaction.CommitAsync();
+                }
+            }
+
+            await using InvoiceContext verification = new(options);
+            Invoice persisted = await verification.Invoices.SingleAsync();
+            Assert.Equal(failAfterWrite ? InvoiceState.Draft : InvoiceState.Finalized, persisted.State);
+            Assert.Equal(failAfterWrite ? 0 : 1, await verification.History.CountAsync());
+        }
+
+        [Fact]
+        public async Task StaleDraftEditCannotOverwriteACommittedFinalization()
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext editor = new(options);
+            Invoice staleDraft = await editor.Invoices.SingleAsync();
+
+            await using (InvoiceContext context = new(options))
+            {
+                await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
+                Invoice invoice = await context.Invoices.SingleAsync();
+                InvoiceHandler handler = new(context, failAfterWrite: false);
+                Assert.Equal(TransitionStatus.Applied, (await handler.TransitionAsync(invoice, InvoiceState.Finalized)).Status);
+                await context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+
+            staleDraft.SetLineCount(2);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(async () => await editor.SaveChangesAsync());
+
+            await using InvoiceContext verification = new(options);
+            Invoice persisted = await verification.Invoices.SingleAsync();
+            Assert.Equal(InvoiceState.Finalized, persisted.State);
+            Assert.Equal(1, persisted.LineCount);
+        }
+
+        private static async Task<DbContextOptions<InvoiceContext>> CreateDatabaseAsync(SqliteConnection connection)
+        {
+            DbContextOptions<InvoiceContext> options = new DbContextOptionsBuilder<InvoiceContext>()
+                .UseSqlite(connection)
+                .Options;
+            await using InvoiceContext context = new(options);
+            await context.Database.EnsureCreatedAsync();
+            Invoice invoice = new();
+            invoice.ApplyState(InvoiceState.Draft);
+            invoice.SetLineCount(1);
+            context.Invoices.Add(invoice);
+            await context.SaveChangesAsync();
+            return options;
+        }
+
+        private static IStatableCrudService<int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>
+            CreateService(InvoiceContext context, bool panel, bool failSubscriber = false)
+        {
+            IMapper mapper = new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
+            EFDatabaseManager<InvoiceContext> manager = new(context);
+            InvoiceRepository repository = new(context);
+            InvoiceHandler handler = new(context, failAfterWrite: false);
+            if (failSubscriber)
+            {
+                handler.AfterTransition += async (transition, ct) =>
+                {
+                    context.History.Add(new() { InvoiceId = transition.Entity.Id });
+                    await context.SaveChangesAsync(ct);
+                    throw new InvalidOperationException("Subscriber failed after writing.");
+                };
+            }
+
+            return panel ? new InvoicePanelService(manager, repository, mapper, handler) : new InvoiceCrudService(manager, repository, mapper, handler);
+        }
+
+        private enum InvoiceState
+        {
+            Draft,
+            ImportedDraft,
+            Finalized
+        }
+
+        private sealed class Invoice : IBaseEntityModel<int>, IStatableEntity<InvoiceState>
+        {
+            public int Id { get; set; }
+            public InvoiceState? State { get; private set; }
+            public int Version { get; private set; }
+            public int LineCount { get; private set; }
+
+            InvoiceState? IStatableEntity<InvoiceState>.State
+            {
+                get => State;
+                set => State = value;
+            }
+
+            public void ApplyState(InvoiceState state)
+            {
+                State = state;
+                Version++;
+            }
+
+            public void SetLineCount(int count)
+            {
+                if (State == InvoiceState.Finalized)
+                {
+                    throw new InvalidOperationException("A finalized invoice cannot be edited.");
+                }
+
+                LineCount = count;
+                Version++;
+            }
+        }
+
+        private sealed class InvoiceHistory
+        {
+            public int Id { get; set; }
+            public int InvoiceId { get; set; }
+        }
+
+        private sealed class InvoiceContext(DbContextOptions<InvoiceContext> options) : DbContext(options), ISdUnitOfWork
+        {
+            public DbSet<Invoice> Invoices => Set<Invoice>();
+            public DbSet<InvoiceHistory> History => Set<InvoiceHistory>();
+
+            public Type[] GetDomainModels()
+            {
+                return [typeof(Invoice)];
+            }
+
+            public void ApplyFluentConfigs<T>(EntityTypeBuilder<T> entity) where T : class, IDomainModel
+            {
+            }
+
+            protected override void OnModelCreating(ModelBuilder modelBuilder)
+            {
+                modelBuilder.Entity<Invoice>().Property(invoice => invoice.Version).IsConcurrencyToken();
+            }
+        }
+
+        private sealed class InvoiceHandler(InvoiceContext context, bool failAfterWrite)
+            : StateMachineHandlerBase<Invoice, InvoiceState>([new(InvoiceState.Draft, InvoiceState.Finalized)])
+        {
+            protected override InvoiceState? GetState(Invoice entity)
+            {
+                return entity.State;
+            }
+
+            protected override IEnumerable<InitialState<Invoice, InvoiceState>> GetInitialStates(Invoice entity)
+            {
+                return [new(InvoiceState.Draft), new(InvoiceState.ImportedDraft, (invoice, _) => ValueTask.FromResult(invoice.LineCount > 1))];
+            }
+
+            public override ValueTask<bool> CanEditAsync(Invoice entity, CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(entity.State is InvoiceState.Draft or InvoiceState.ImportedDraft);
+            }
+
+            protected override void SetState(Invoice entity, InvoiceState state)
+            {
+                entity.ApplyState(state);
+            }
+
+            protected override async ValueTask AfterTransitionAsync(TransitionContext<Invoice, InvoiceState> transition, CancellationToken cancellationToken)
+            {
+                if (transition.From is null)
+                {
+                    Assert.NotNull(context.Database.CurrentTransaction);
+                    return;
+                }
+
+                context.History.Add(new() { InvoiceId = transition.Entity.Id });
+                if (failAfterWrite)
+                {
+                    await context.SaveChangesAsync(cancellationToken);
+                    throw new InvalidOperationException("Hook failed after writing.");
+                }
+            }
+        }
+
+        private sealed class InvoiceModel
+        {
+            public int LineCount { get; set; }
+            public InvoiceState? State { get; set; }
+        }
+
+        private sealed class InvoiceRepository(InvoiceContext context) : EFRepositoryBase<InvoiceContext, int, Invoice>(context);
+
+        private sealed class InvoiceCrudService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper, InvoiceHandler handler)
+            : EFStatableCrudServiceBase<EFDatabaseManager<InvoiceContext>, InvoiceRepository, int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>(
+                manager, repository, mapper, NullLogger.Instance, handler)
+        {
+            protected override string ServiceName => "Invoices";
+
+            protected override IQueryable<Invoice> Search(IQueryable<Invoice> entities, InvoiceModel searchVM)
+            {
+                return entities;
+            }
+        }
+
+        private sealed class InvoicePanelService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper, InvoiceHandler handler)
+            : EFStatablePanelServiceBase<EFDatabaseManager<InvoiceContext>, InvoiceRepository, int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>(
+                manager, repository, mapper, NullLogger.Instance, handler)
+        {
+            protected override string ServiceName => "Invoices";
+
+            protected override IQueryable<Invoice> Search(IQueryable<Invoice> entities, InvoiceModel searchVM)
+            {
+                return entities;
+            }
+        }
+    }
+}

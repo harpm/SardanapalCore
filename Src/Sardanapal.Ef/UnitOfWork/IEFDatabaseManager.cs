@@ -6,6 +6,7 @@ namespace Sardanapal.Ef.UnitOfWork;
 
 public interface IEFDatabaseManager
 {
+    bool HasActiveTransaction => false;
     IDbContextTransaction CreatTransaction();
     Task<IDbContextTransaction> CreatTransactionAsync(CancellationToken ct = default);
     int SaveChanges();
