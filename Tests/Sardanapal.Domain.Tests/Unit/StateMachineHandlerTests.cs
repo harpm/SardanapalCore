@@ -221,13 +221,13 @@ namespace Sardanapal.Domain.Tests.Unit
             {
                 Calls.Add(new("Before", context.From, context.To, context.Entity.State));
                 OnBefore?.Invoke();
-                return ValueTask.CompletedTask;
+                return base.BeforeTransitionAsync(context, cancellationToken);
             }
 
             protected override ValueTask AfterTransitionAsync(TransitionContext<Invoice, InvoiceState> context, CancellationToken cancellationToken)
             {
                 Calls.Add(new("After", context.From, context.To, context.Entity.State));
-                return ValueTask.CompletedTask;
+                return base.AfterTransitionAsync(context, cancellationToken);
             }
         }
     }

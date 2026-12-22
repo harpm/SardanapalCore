@@ -287,15 +287,18 @@ namespace Sardanapal.Ef.Tests.Integration
                 if (transition.From is null)
                 {
                     Assert.NotNull(context.Database.CurrentTransaction);
-                    return;
+                }
+                else
+                {
+                    context.History.Add(new() { InvoiceId = transition.Entity.Id });
+                    if (failAfterWrite)
+                    {
+                        await context.SaveChangesAsync(cancellationToken);
+                        throw new InvalidOperationException("Hook failed after writing.");
+                    }
                 }
 
-                context.History.Add(new() { InvoiceId = transition.Entity.Id });
-                if (failAfterWrite)
-                {
-                    await context.SaveChangesAsync(cancellationToken);
-                    throw new InvalidOperationException("Hook failed after writing.");
-                }
+                await base.AfterTransitionAsync(transition, cancellationToken);
             }
         }
 
