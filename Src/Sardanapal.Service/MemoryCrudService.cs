@@ -88,6 +88,7 @@ public abstract class MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchV
             var data = new GridVM<TKey, T>(searchModel);
 
             var entities = await _repository.FetchAllAsync(ct);
+            entities = entities.ApplyFilters(searchModel);
             entities = Search(entities, searchModel.Fields);
 
             data.SearchModel.TotalCount = entities.Count();

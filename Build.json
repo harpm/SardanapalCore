@@ -1,6 +1,6 @@
 {
 	"nuget_provider": "https://nuget.pkg.github.com/harpm/index.json",
-	"version": "1.2.0",
+	"version": "1.5.0",
 	"projects_path": [
 		"Sardanapal.Contract",
 		"Sardanapal.Domain",
@@ -8,8 +8,8 @@
 		"Sardanapal.Http.Service",
 		"Sardanapal.RabbitMQ",
 		"Sardanapal.RedisCache",
-		"Sardanapal.Share",
 		"Sardanapal.Localization",
+		"Sardanapal.Share",
 		"Sardanapal.Validation",
 		"Sardanapal.ViewModel",
 		"Sardanapal.Service"

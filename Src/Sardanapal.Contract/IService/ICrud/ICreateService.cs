@@ -1,4 +1,4 @@
-﻿
+
 using Sardanapal.ViewModel.Response;
 
 namespace Sardanapal.Contract.IService.ICrud;

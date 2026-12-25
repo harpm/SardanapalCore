@@ -104,6 +104,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             var data = new GridVM<TKey, T>(searchModel);
 
             var entities = await _repository.FetchAllAsync(ct);
+            entities = entities.ApplyFilters(searchModel);
             entities = Search(entities, searchModel.Fields);
 
             data.SearchModel.TotalCount = await entities.CountAsync(ct);
@@ -145,6 +146,16 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
         return result;
     }
 
+    protected virtual ValueTask<bool> CanEditEntityAsync(TEntity entity, CancellationToken ct)
+    {
+        return ValueTask.FromResult(true);
+    }
+
+    protected virtual void MapEditableEntity(TEditableVM model, TEntity entity)
+    {
+        _mapper.Map(model, entity);
+    }
+
     public virtual async Task<IResponse<bool>> Edit(TKey id, TEditableVM Model, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Edit, _logger);
@@ -154,7 +165,13 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             var entity = await _repository.FetchByIdAsync(id, ct);
             if (entity != null)
             {
-                _mapper.Map(Model, entity);
+                if (!await CanEditEntityAsync(entity, ct))
+                {
+                    result.Set(StatusCode.Forbidden, [], "The entity cannot be edited in its current state.");
+                    return;
+                }
+
+                MapEditableEntity(Model, entity);
                 var data = await _repository.UpdateAsync(id, entity, ct);
                 await _dbManager.SaveChangesAsync(ct);
                 result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);

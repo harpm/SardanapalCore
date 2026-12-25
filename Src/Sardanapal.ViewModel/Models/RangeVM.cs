@@ -1,4 +1,4 @@
-﻿
+
 namespace Sardanapal.ViewModel.Model;
 
 public record RangeVM<T>

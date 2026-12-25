@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Linq.Expressions;
 using Sardanapal.Domain.Attributes;
+using Sardanapal.Share.Filters;
 using Sardanapal.ViewModel.Models;
 using Sardanapal.Share.Extensions;
 using Sardanapal.Contract.IModel;
@@ -9,6 +10,32 @@ namespace Sardanapal.Ef.Helper;
 
 public static class QueryHelper
 {
+    public static IQueryable<TEntity> ApplyFilters<TKey, TEntity>(this IQueryable<TEntity> query, GridSearchModelVM<TKey> searchModel)
+        where TKey : IComparable<TKey>, IEquatable<TKey>
+        where TEntity : class
+    {
+        if (searchModel is null)
+        {
+            return query;
+        }
+
+        Expression<Func<TEntity, bool>>? filterPredicate = FilterExpressionBuilder.Build<TEntity>(searchModel.Filter);
+
+        if (filterPredicate is not null)
+        {
+            query = query.Where(filterPredicate);
+        }
+
+        Expression<Func<TEntity, bool>>? dynamicPredicate = FilterExpressionBuilder.BuildDynamicSearch<TEntity>(searchModel.DynamicField);
+
+        if (dynamicPredicate is not null)
+        {
+            query = query.Where(dynamicPredicate);
+        }
+
+        return query;
+    }
+
     public static IQueryable<TEntity> Search<TKey, TEntity>(this IQueryable<TEntity> query, GridSearchModelVM<TKey> searchModel)
         where TKey : IComparable<TKey>, IEquatable<TKey>
         where TEntity : IBaseEntityModel<TKey>
@@ -16,7 +43,7 @@ public static class QueryHelper
         if (searchModel == null)
             return query;
 
-        string sortId = searchModel.SortId;
+        string? sortId = searchModel.SortId;
         if (string.IsNullOrWhiteSpace(sortId))
         {
             var opt = (EntityOptions)typeof(TEntity).GetCustomAttribute(typeof(EntityOptions));

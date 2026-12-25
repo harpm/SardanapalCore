@@ -50,6 +50,7 @@ public abstract class EFPanelServiceBase<TEFDatabaseManager, TRepository, TKey, 
             var data = new GridVM<TKey, SelectOptionVM<TKey, object>>(searchModel);
 
             var entities = await _repository.FetchAllAsync(ct);
+            entities = entities.ApplyFilters(searchModel);
             entities = Search(entities, searchModel.Fields);
 
             data.SearchModel.TotalCount = await entities.CountAsync(ct);

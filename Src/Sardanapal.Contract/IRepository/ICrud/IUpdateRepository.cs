@@ -1,4 +1,4 @@
-﻿
+
 using Sardanapal.Contract.IModel;
 
 namespace Sardanapal.Contract.IRepository.ICrud;

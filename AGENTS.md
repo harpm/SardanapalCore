@@ -6,7 +6,7 @@ Sardanapal Core is a reusable .NET 8 framework for building business application
 
 ### Architecture
 
-- `Sardanapal.Share` provides shared utilities, extensions, and types.
+- `Sardanapal.Share` provides shared utilities, extensions, and types and references `Sardanapal.Localization` for localized messages.
 - `Sardanapal.Localization` provides localized messages.
 - `Sardanapal.ViewModel` defines the request-response protocol and view models.
 - `Sardanapal.Contract` defines the framework's core model, repository, and service contracts.

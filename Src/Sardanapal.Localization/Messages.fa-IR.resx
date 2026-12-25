@@ -117,6 +117,60 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="FilterBetweenBoundsRequired" xml:space="preserve">
+    <value>حدود فیلتر برای فیلد '{0}' باید به مقادیر غیرتهی '{1}' قابل تبدیل باشند.</value>
+  </data>
+  <data name="FilterClauseFieldEmpty" xml:space="preserve">
+    <value>نام فیلد شرط فیلتر نمی‌تواند خالی باشد.</value>
+  </data>
+  <data name="FilterComparisonValueRequired" xml:space="preserve">
+    <value>مقدار فیلتر برای مقایسه روی فیلد '{0}' باید به یک مقدار غیرتهی '{1}' قابل تبدیل باشد.</value>
+  </data>
+  <data name="FilterDynamicNoFilterableStringProperty" xml:space="preserve">
+    <value>جستجوی فیلد پویا دست‌کم به یک ویژگی رشته‌ای دارای [Filterable] روی نوع '{0}' نیاز دارد.</value>
+  </data>
+  <data name="FilterEmptyOperatorType" xml:space="preserve">
+    <value>عملگر فیلتر '{0}' نیازمند ویژگی رشته‌ای یا تهی‌پذیر است، اما فیلد '{1}' از نوع '{2}' است.</value>
+  </data>
+  <data name="FilterFieldNotFilterable" xml:space="preserve">
+    <value>فیلد '{0}' از نوع '{1}' با ویژگی [Filterable] علامت‌گذاری نشده است.</value>
+  </data>
+  <data name="FilterInItemNotConvertible" xml:space="preserve">
+    <value>مقدار فیلتر '{0}' برای فیلد '{1}' به نوع '{2}' قابل تبدیل نیست.</value>
+  </data>
+  <data name="FilterInListCreateFailed" xml:space="preserve">
+    <value>ایجاد فهرست مقادیر برای فیلد فیلتر '{0}' ناموفق بود.</value>
+  </data>
+  <data name="FilterInNoValidValue" xml:space="preserve">
+    <value>عملگر فیلتر 'In' روی فیلد '{0}' دست‌کم به یک مقدار قابل تبدیل به '{1}' نیاز دارد.</value>
+  </data>
+  <data name="FilterInNotSupported" xml:space="preserve">
+    <value>عملگر فیلتر 'In' برای فیلد '{0}' از نوع '{1}' پشتیبانی نمی‌شود.</value>
+  </data>
+  <data name="FilterInValueRequired" xml:space="preserve">
+    <value>عملگر فیلتر 'In' روی فیلد '{0}' نیازمند مقدار غیرتهی است.</value>
+  </data>
+  <data name="FilterOperatorNotSupported" xml:space="preserve">
+    <value>عملگر فیلتر '{0}' برای فیلد '{1}' از نوع '{2}' پشتیبانی نمی‌شود.</value>
+  </data>
+  <data name="FilterOperatorUnknown" xml:space="preserve">
+    <value>عملگر فیلتر '{0}' پشتیبانی نمی‌شود.</value>
+  </data>
+  <data name="FilterStringOperatorOnNonString" xml:space="preserve">
+    <value>عملگر فیلتر '{0}' نیازمند ویژگی رشته‌ای است، اما فیلد '{1}' از نوع '{2}' است.</value>
+  </data>
+  <data name="FilterStringValueRequired" xml:space="preserve">
+    <value>مقدار فیلتر برای فیلد رشته‌ای '{0}' باید یک رشته غیرتهی باشد.</value>
+  </data>
+  <data name="FilterUnknownField" xml:space="preserve">
+    <value>فیلد '{0}' با هیچ ویژگی نمونه عمومی قابل خواندن از نوع '{1}' مطابقت ندارد.</value>
+  </data>
+  <data name="FilterValueConversionFailed" xml:space="preserve">
+    <value>مقدار فیلتر '{0}' برای فیلد '{1}' به نوع '{2}' قابل تبدیل نیست.</value>
+  </data>
+  <data name="FilterValueNotConvertible" xml:space="preserve">
+    <value>مقدار فیلتر برای فیلد '{0}' به نوع '{1}' قابل تبدیل نیست.</value>
+  </data>
   <data name="InternalError" xml:space="preserve">
     <value>خطای داخلی سرور رخ داده است، کارشناسان ما در حال بررسی مشکل هستند؛ پیشاپیش از صبوری شما سپاسگزاریم.</value>
   </data>

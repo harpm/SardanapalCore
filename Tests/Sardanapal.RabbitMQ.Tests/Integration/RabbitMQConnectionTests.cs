@@ -7,6 +7,7 @@ using Testcontainers.RabbitMq;
 using Xunit;
 
 namespace Sardanapal.RabbitMQ.Tests.Integration;
+
 public class RabbitMQConnectionTests : IAsyncLifetime
 {
     private RabbitMqContainer? _container;

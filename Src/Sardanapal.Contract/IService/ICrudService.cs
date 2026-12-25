@@ -1,4 +1,4 @@
-﻿using Sardanapal.Contract.IService.ICrud;
+using Sardanapal.Contract.IService.ICrud;
 
 namespace Sardanapal.Contract.IService;
 

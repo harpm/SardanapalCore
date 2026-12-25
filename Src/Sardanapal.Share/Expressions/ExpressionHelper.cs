@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 
 namespace Sardanapal.Share.Expressions;
 
@@ -18,7 +18,7 @@ public static class ExpressionHelper
             }
             else
             {
-                return null; 
+                return null;
             }
         }
     }

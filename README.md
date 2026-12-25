@@ -19,13 +19,13 @@ Services implement business rules and return `IResponse` results. Repositories h
 
 ## Installation
 
-The current release configuration specifies version `1.2.0`. Configure access to the GitHub Packages NuGet feed at `https://nuget.pkg.github.com/harpm/index.json`. Contact `arsalan.hadidi1379@gmail.com` for package access. Once the feed is configured, install the packages required by your application. For example:
+The current release configuration specifies version `1.5.0`. Configure access to the GitHub Packages NuGet feed at `https://nuget.pkg.github.com/harpm/index.json`. Contact `arsalan.hadidi1379@gmail.com` for package access. Once the feed is configured, install the packages required by your application. For example:
 
 ```bash
-dotnet add package Sardanapal.Contract --version 1.2.0
-dotnet add package Sardanapal.Domain --version 1.2.0
-dotnet add package Sardanapal.Service --version 1.2.0
-dotnet add package Sardanapal.Ef --version 1.2.0
+dotnet add package Sardanapal.Contract --version 1.5.0
+dotnet add package Sardanapal.Domain --version 1.5.0
+dotnet add package Sardanapal.Service --version 1.5.0
+dotnet add package Sardanapal.Ef --version 1.5.0
 ```
 
 The release configuration also produces `-debug` packages for debugging. Use the same version across related Sardanapal packages.
@@ -228,6 +228,7 @@ These types standardize requests and responses for grids, lists, and selection c
 | `PageSize` | Items per page, default 25. |
 | `TotalCount` | Count of matching records, typically populated before pagination. |
 | `Columns` | Optional property names for dynamic column projection. |
+| `Filter` | Optional advanced filter group of type `FilterGroupVM`. |
 | `LastIdentifier` | Boundary key for identifier-based paging helpers. |
 | `Fields` | Typed search criteria on the two-parameter model. |
 
@@ -270,6 +271,7 @@ Use these methods when the source data is already available in memory.
 | `DynamicSearch(keyword)` | Alternative entry point for the same dynamic-search pattern. |
 | `Page(pageIndex, pageSize)` | Applies `Skip(pageIndex * pageSize)` followed by `Take(pageSize)`. |
 | `SelectDynamicColumns(columns)` | Creates objects of the same type with the specified properties copied. A null or empty column list returns the original sequence. |
+| `ApplyFilters(searchModel)` | Applies advanced filter groups and case-insensitive dynamic search over `[Filterable]` properties. |
 | `Search(searchModel)` | Applies grid sorting and pagination, using `EntityOptions.OrderBy` as a fallback sort property. |
 | `Page(pageIndex, pageSize, lastIdentifier)` | Filters `Id > lastIdentifier`, then applies ordinary paging. |
 
@@ -298,6 +300,7 @@ These operations compose expression trees so a query provider such as EF Core ca
 | `WhereOr(predicate)` | Combines the supplied predicate with the most recent `Queryable.Where` using OR. Adds a `Where` if none exists. |
 | `SearchDynamic(keyword)` | Builds a dynamic string-contains search over public properties, excluding `[NotMapped]` properties. |
 | `Page(pageIndex, pageSize)` | Applies offset pagination. |
+| `ApplyFilters(searchModel)` | Builds query predicates from advanced filters and dynamic search over `[Filterable]` properties. |
 | `Search(searchModel)` | Applies reflected property sorting, optional `EntityOptions.OrderBy` fallback, and grid paging. |
 | `Page(pageIndex, pageSize, lastIdentifier)` | Applies `Id > lastIdentifier` followed by offset pagination. |
 | `SelectDynamicColumns(columns)` | Builds a typed projection selecting the requested properties. |
@@ -450,6 +453,7 @@ Exposes transaction and saving operations independently of the concrete EF conte
 
 | Method | Purpose |
 | --- | --- |
+| `HasActiveTransaction` | Indicates whether the manager already has an active transaction. |
 | `SaveChanges()` | Saves tracked changes synchronously. |
 | `SaveChangesAsync(ct)` | Saves tracked changes asynchronously. |
 | `CreatTransaction()` | Starts a database transaction. |
@@ -811,3 +815,92 @@ app.MapControllers();
 ```
 
 Choose the log level and logging providers through standard ASP.NET Core logging configuration. Avoid placing sensitive values in URLs or query strings, as those values are included in the initial request log.
+
+## Advanced filtering
+
+**Package** `Sardanapal.Share` · **Namespace** `Sardanapal.Share.Filters`
+
+Advanced filtering uses `FilterClauseVM` with `Field`, `Operator`, `Value`, and optional `UpperValue` (for `Between`). `FilterGroupVM` combines clauses and nested groups with `FilterLogic.And` or `FilterLogic.Or`; set `Negate` for NOT. Supported operators include `Equals`, `NotEquals`, `Contains`, `NotContains`, `StartsWith`, `EndsWith`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual`, `Between`, `In`, `IsEmpty`, and `IsNotEmpty`.
+
+Mark entity properties intended for filtering with `[Filterable]`. For example, annotate `Product.Name` and `Product.Price`, then configure a grid request:
+
+```csharp
+using Sardanapal.Share.Filters;
+
+search.DynamicField = "keyboard";
+search.Filter = new FilterGroupVM
+{
+    Logic = FilterLogic.And,
+    Clauses = new List<FilterClauseVM>
+    {
+        new FilterClauseVM
+        {
+            Field = nameof(Product.Price),
+            Operator = FilterOperator.GreaterThanOrEqual,
+            Value = 50m
+        }
+    }
+};
+```
+
+`FilterExpressionBuilder.Build<TEntity>(search.Filter)` generates an expression for the advanced filter. `BuildDynamicSearch<TEntity>(search.DynamicField)` searches marked string properties case-insensitively. Missing, invalid, or disallowed fields can result in `FilterExpressionException`. The built-in EF and memory CRUD and panel services apply filters before counting and paging. To apply the filters manually, call the appropriate helper for your collection type.
+
+```csharp
+var filtered = query.ApplyFilters<int, Product>(search);
+var page = filtered.Search<int, Product>(search);
+```
+
+For EF queries using the case-insensitive string operators, register the translator when configuring the context options.
+
+```csharp
+using Sardanapal.Ef.Translation;
+
+options.UseSdStringComparisonTranslator();
+```
+
+## HTTP response status mapping
+
+**Package** `Sardanapal.Http.Service` · **Namespace** `Sardanapal.Http.Service`
+
+Register the global MVC result filter to translate `IResponse.StatusCode` into the default HTTP response status automatically.
+
+```csharp
+using Sardanapal.Http.Service;
+
+builder.Services.AddControllers().AddSardanapalResponseStatusMapping();
+```
+
+| Application status | HTTP status |
+| --- | ---: |
+| `Succeeded` | 200 |
+| `Failed`, `Canceled` | 400 |
+| `Forbidden` | 403 |
+| `NotExists` | 404 |
+| `Duplicate` | 409 |
+| `Exception` | 500 |
+
+Return the response as an action result without explicitly setting the HTTP status, for example `return new ObjectResult(result);`. The filter handles `ObjectResult` and `JsonResult` containing `IResponse` and honors explicit HTTP statuses. Add `[SkipResponseStatusMapping]` from `Sardanapal.Http.Service.Filters` to opt out for a controller or action.
+
+## Entity state machines
+
+Use `StateMachineHandlerBase<TEntity, TState>` from `Sardanapal.Domain.StateMachine` with an enum for the entity's states. A derived handler defines the allowed source and destination pairs, supplies any guards, and delegates state reads and writes to the entity. Represent an entity that has yet to be initialized with a nullable state. Define its initial states and the condition for each in an entity getter or method.
+
+For an invoice, `Draft` is eligible for ordinary creation. The [Invoice fixture](Tests/Sardanapal.Domain.Tests/Unit/StateMachineHandlerTests.cs) also allows `ImportedDraft` when its import condition passes. `GetAvailableInitialStatesAsync` lists those choices. `InitializeAsync` uses the sole eligible state when the caller omits a choice. If several are eligible, the caller passes the desired state. The handler checks eligibility again at initialization.
+
+`GetAvailableStatesAsync` lists the next states allowed by the current state and guards. In the example, a draft with at least one line item can move to `Finalized`, and the invoice rejects edits from then on. Both availability queries are read-only. `InitializeAsync` and `TransitionAsync` return a `TransitionStatus` indicating whether the requested change was applied or why it was rejected.
+
+The calling application opens a transaction before loading the invoice and commits after saving. Both operations run `BeforeTransitionAsync` before assigning the state and `AfterTransitionAsync` after assigning it in memory. Initialization has no source state. Keep related writes inside the same transaction and publish external notifications after commit. If a hook or save fails, roll back and discard or reload the invoice instance. The [SQLite tests](Tests/Sardanapal.Ef.Tests/Integration/StateMachineTransactionTests.cs) show the caller's transaction and concurrency checks.
+
+The calling service can subscribe to `BeforeTransition` and `AfterTransition` on the handler instance it uses. Each event runs after the corresponding virtual hook and awaits subscribers in subscription order. Both events carry the transition context and cancellation token. They run for initialization and later transitions, and subscriber failures propagate to the caller so the transaction can roll back. Unsubscribe when the handler outlives the subscribing service.
+
+### EF CRUD and panel services
+
+Register your concrete handler with dependency injection and inject `IStateMachineHandler<TEntity, TState>` into the service. The interface exposes state queries, initialization, transitions, edit checks, and both transition events.
+
+```csharp
+services.AddScoped<IStateMachineHandler<Invoice, InvoiceState>, InvoiceHandler>();
+```
+
+Implement `IStatableEntity<TState>` on the entity and derive your service from `EFStatableCrudServiceBase` or `EFStatablePanelServiceBase`. The bases keep the existing CRUD and panel interfaces and accept the entity's state machine in their constructor. Override `CanEditAsync` on the state machine to allow edits in the intended states. The services check that policy before mapping an edit and preserve the stored state through the mapping. An entity can implement the interface setter explicitly to keep its public state setter private.
+
+Use `Add(model, ct)` to let the handler select the sole eligible initial state. If several states qualify, `Add` throws `InitialStateSelectionRequiredException<TState>` with the eligible states. Pass the caller's choice to `Add(model, initialState, ct)`. Both overloads use the handler's `GetInitialStates` rules through `InitializeAsync`. An ineligible choice returns a failed response. The service initializes and saves the entity in one transaction. If the caller already opened a transaction, the caller remains responsible for committing or rolling it back.

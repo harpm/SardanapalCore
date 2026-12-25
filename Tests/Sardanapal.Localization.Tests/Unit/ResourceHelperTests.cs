@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using Sardanapal.Localization;
 using Xunit;
@@ -15,6 +16,42 @@ public class ResourceHelperTests
         Messages.NotFoundByKey.Should().NotBeNullOrEmpty();
     }
 
+    [Fact]
+    public void Messages_ShouldProvideNonEmptyFilterStrings()
+    {
+        Messages.FilterClauseFieldEmpty.Should().NotBeNullOrEmpty();
+        Messages.FilterUnknownField.Should().NotBeNullOrEmpty();
+        Messages.FilterFieldNotFilterable.Should().NotBeNullOrEmpty();
+        Messages.FilterOperatorNotSupported.Should().NotBeNullOrEmpty();
+        Messages.FilterValueNotConvertible.Should().NotBeNullOrEmpty();
+        Messages.FilterInItemNotConvertible.Should().NotBeNullOrEmpty();
+        Messages.FilterDynamicNoFilterableStringProperty.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Messages_ShouldProvidePersianTranslationsForFilterStrings()
+    {
+        // Arrange
+        CultureInfo originalCulture = Messages.Culture;
+        string neutralValue = Messages.FilterClauseFieldEmpty;
+
+        try
+        {
+            // Act
+            Messages.Culture = new CultureInfo("fa-IR");
+            string persianValue = Messages.FilterClauseFieldEmpty;
+
+            // Assert
+            persianValue.Should().NotBeNullOrEmpty();
+            persianValue.Should().NotBe(neutralValue);
+            persianValue.Should().Contain("خالی");
+        }
+        finally
+        {
+            Messages.Culture = originalCulture;
+        }
+    }
+
     [Theory]
     [InlineData(5)]
     [InlineData("abc")]
@@ -25,6 +62,29 @@ public class ResourceHelperTests
 
         // Assert
         message.Should().Contain(key.ToString());
+    }
+
+    [Fact]
+    public void CreateFilterFieldNotFilterableMessage_ShouldInterpolateFieldAndType()
+    {
+        // Act
+        string message = ResourceHelper.CreateFilterFieldNotFilterableMessage("Price", "Product");
+
+        // Assert
+        message.Should().Contain("Price");
+        message.Should().Contain("Product");
+    }
+
+    [Fact]
+    public void CreateFilterOperatorNotSupportedMessage_ShouldInterpolateOperatorFieldAndType()
+    {
+        // Act
+        string message = ResourceHelper.CreateFilterOperatorNotSupportedMessage("GreaterThan", "Name", "String");
+
+        // Assert
+        message.Should().Contain("GreaterThan");
+        message.Should().Contain("Name");
+        message.Should().Contain("String");
     }
 
     [Fact]
