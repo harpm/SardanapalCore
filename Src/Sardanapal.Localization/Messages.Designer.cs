@@ -284,5 +284,40 @@ namespace Sardanapal.Localization {
                 return ResourceManager.GetString("RabbitMQMessagePublished", resourceCulture);
             }
         }
+        /// <summary>Looks up the localized DeleteConflict message.</summary>
+        public static string DeleteConflict {
+            get {
+                return ResourceManager.GetString("DeleteConflict", resourceCulture);
+            }
+        }
+
+        /// <summary>Looks up the localized DeleteNotAllowed message.</summary>
+        public static string DeleteNotAllowed {
+            get {
+                return ResourceManager.GetString("DeleteNotAllowed", resourceCulture);
+            }
+        }
+
+        /// <summary>Looks up the localized EditNotAllowed message.</summary>
+        public static string EditNotAllowed {
+            get {
+                return ResourceManager.GetString("EditNotAllowed", resourceCulture);
+            }
+        }
+
+        /// <summary>Looks up the localized StateEditNotAllowed message.</summary>
+        public static string StateEditNotAllowed {
+            get {
+                return ResourceManager.GetString("StateEditNotAllowed", resourceCulture);
+            }
+        }
+
+        /// <summary>Looks up the localized StateTransitionNotAllowed message.</summary>
+        public static string StateTransitionNotAllowed {
+            get {
+                return ResourceManager.GetString("StateTransitionNotAllowed", resourceCulture);
+            }
+        }
+
     }
 }

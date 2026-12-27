@@ -286,7 +286,7 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
                 }
                 if (rechecked is CheckedSnapshotResponse<TVM> latest && latest.Snapshot != snapshot)
                 {
-                    result.Set(StatusCode.Failed, [], "The entity changed while checking deletion. Try again.");
+                    result.Set(StatusCode.Failed, [], Messages.DeleteConflict);
                     return;
                 }
             }
@@ -317,7 +317,7 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
 
         if (!permission.Data)
         {
-            result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+            result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
             return false;
         }
 
@@ -357,7 +357,7 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
                 }
                 if (checkedOverride is CheckedSnapshotResponse<bool> latest && latest.Snapshot != snapshot)
                 {
-                    result.Set(StatusCode.Failed, [], "The entity changed while checking deletion. Try again.");
+                    result.Set(StatusCode.Failed, [], Messages.DeleteConflict);
                     return;
                 }
             }
@@ -375,7 +375,7 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
                 [rKey], [new RedisValue(id.ToString()), snapshot]);
             if (deleted == -1)
             {
-                result.Set(StatusCode.Failed, [], "The entity changed while checking deletion. Try again.");
+                result.Set(StatusCode.Failed, [], Messages.DeleteConflict);
                 return;
             }
             result.Set(deleted == 1 ? StatusCode.Succeeded : StatusCode.NotExists, deleted == 1);

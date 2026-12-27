@@ -173,7 +173,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             {
                 if (!await CanEditEntityAsync(entity, ct))
                 {
-                    result.Set(StatusCode.Forbidden, [], "The entity cannot be edited in its current state.");
+                    result.Set(StatusCode.Forbidden, [], Messages.EditNotAllowed);
                     return;
                 }
 
@@ -183,7 +183,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
                 }
                 catch (StateEditNotAllowedException)
                 {
-                    result.Set(StatusCode.Forbidden, [], "State cannot be changed through Edit. Use ChangeState.");
+                    result.Set(StatusCode.Forbidden, [], Messages.StateEditNotAllowed);
                     return;
                 }
                 var data = await _repository.UpdateAsync(id, entity, ct);
@@ -242,7 +242,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
 
             if (!permission.Data)
             {
-                result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
                 return;
             }
 

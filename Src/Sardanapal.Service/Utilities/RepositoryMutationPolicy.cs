@@ -44,7 +44,7 @@ namespace Sardanapal.Service.Utilities
                 }
                 if (!permission.Data)
                 {
-                    result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+                    result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
                     return;
                 }
                 if (hasCustomPolicy && repository is not IRepositoryWriteScope)

@@ -192,4 +192,19 @@
   <data name="RabbitMQMessagePublished" xml:space="preserve">
     <value>Message with Id: '{0}' published successfully on {1}.</value>
   </data>
+  <data name="DeleteConflict" xml:space="preserve">
+    <value>The entity changed while checking deletion. Try again.</value>
+  </data>
+  <data name="DeleteNotAllowed" xml:space="preserve">
+    <value>The entity cannot be deleted.</value>
+  </data>
+  <data name="EditNotAllowed" xml:space="preserve">
+    <value>The entity cannot be edited in its current state.</value>
+  </data>
+  <data name="StateEditNotAllowed" xml:space="preserve">
+    <value>State cannot be changed through Edit. Use ChangeState.</value>
+  </data>
+  <data name="StateTransitionNotAllowed" xml:space="preserve">
+    <value>The requested state transition is not allowed.</value>
+  </data>
 </root>

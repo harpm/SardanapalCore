@@ -100,7 +100,7 @@ namespace Sardanapal.Service
                 TransitionResult<TState> transition = await _stateMachine.TransitionAsync(entity, state, ct);
                 if (transition.Status != TransitionStatus.Applied)
                 {
-                    response.Set(StatusCode.Forbidden, [$"{transition.Status}"], "The requested state transition is not allowed.");
+                    response.Set(StatusCode.Forbidden, [$"{transition.Status}"], Messages.StateTransitionNotAllowed);
                     return;
                 }
 
