@@ -128,6 +128,27 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ChangeStatePersistsEvenWhenContextDefaultsToNoTracking(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            int id;
+            await using (InvoiceContext context = new(options))
+            {
+                context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+                id = (await context.Invoices.SingleAsync()).Id;
+                var service = CreateService(context, panel);
+                Assert.True((await service.ChangeState(id, InvoiceState.Finalized)).IsSuccess);
+            }
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(InvoiceState.Finalized, (await verification.Invoices.FindAsync(id))!.State);
+            Assert.Single(await verification.History.ToListAsync());
+        }
+
+        [Theory]
         [InlineData(false, false)]
         [InlineData(false, true)]
         [InlineData(true, false)]

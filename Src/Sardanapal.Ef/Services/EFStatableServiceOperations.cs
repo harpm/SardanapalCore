@@ -89,7 +89,8 @@ namespace Sardanapal.Service
             {
                 await using IEFMutationScope mutation = await databaseManager.BeginMutationAsync(ct: ct);
 
-                TEntity entity = await repository.FetchByIdAsync(id, ct);
+                TEntity? entity = await repository.FetchAll(ct).AsTracking()
+                    .FirstOrDefaultAsync(candidate => candidate.Id.Equals(id), ct);
                 if (entity is null)
                 {
                     response.Set(StatusCode.NotExists, [], Messages.NotExist);
