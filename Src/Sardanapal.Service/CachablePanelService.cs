@@ -6,6 +6,7 @@ using Sardanapal.Contract.IRepository;
 using Sardanapal.Contract.IService;
 using Sardanapal.Domain.Attributes;
 using Sardanapal.Localization;
+using Sardanapal.Service.Utilities;
 using Sardanapal.ViewModel.Response;
 
 namespace Sardanapal.Service;
@@ -37,15 +38,15 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     {
         IResponse<TKey> result = new Response<TKey>(ServiceName, OperationType.Add, _logger);
 
-        await result.FillAsync(async () =>
+        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
         {
             var entityModel = _mapper.Map<TNewVM, TEntity>(Model);
-            await _repository.AddAsync(entityModel, ct);
+            await _repository.AddAsync(entityModel, token);
 
-            await _cacheRepository.AddAsync(entityModel, ct);
+            await _cacheRepository.AddAsync(entityModel, token);
 
             result.Set(StatusCode.Succeeded, entityModel.Id);
-        });
+        }, ct));
 
         return result;
     }
@@ -124,15 +125,15 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Edit, _logger);
 
-        await result.FillAsync(async () =>
+        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
         {
             var editedModel = _mapper.Map<TEditableVM, TEntity>(Model);
-            var data = await _repository.UpdateAsync(Id, editedModel, ct);
+            var data = await _repository.UpdateAsync(Id, editedModel, token);
 
-            await _cacheRepository.UpdateAsync(Id, editedModel, ct);
+            await _cacheRepository.UpdateAsync(Id, editedModel, token);
 
             result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
-        });
+        }, ct));
 
         return result;
     }
@@ -140,30 +141,8 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     public override async Task<IResponse<bool>> Delete(TKey Id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-
-        await result.FillAsync(async () =>
-        {
-            IResponse<bool> permission = await CanDelete(Id, ct);
-            if (!permission.IsSuccess)
-            {
-                result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
-                return;
-            }
-
-            if (!permission.Data)
-            {
-                result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
-                return;
-            }
-
-            ct.ThrowIfCancellationRequested();
-            await _repository.DeleteAsync(Id, ct);
-
-            await _cacheRepository.DeleteAsync(Id, ct);
-
-            result.Set(StatusCode.Succeeded, true);
-        });
-
+        await result.FillAsync(() => DeleteWithinPolicyAsync(Id, result, ct,
+            token => _cacheRepository.DeleteAsync(Id, token)));
         return result;
     }
 }

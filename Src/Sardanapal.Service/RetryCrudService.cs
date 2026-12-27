@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Sardanapal.Contract.IModel;
 using Sardanapal.Contract.IRepository;
 using Sardanapal.Localization;
+using Sardanapal.Service.Utilities;
 using Sardanapal.Share.Utilities;
 using Sardanapal.ViewModel.Response;
 
@@ -84,17 +85,21 @@ public abstract class RetryCrudServiceBase<TRepository, TKey, TEntity, TListItem
         {
             await RetryHelper.RetryUntilAsync(SecondsBetweenRetries, MaxRetries, async () =>
             {
-                var entity = await _repository.FetchByIdAsync(id, ct);
-                if (entity != null)
+                await RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
                 {
-                    entity = _mapper.Map(model, entity);
-                    var data = await _repository.UpdateAsync(id, entity);
-                    result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
-                }
-                else
-                {
-                    result.Set(StatusCode.NotExists, [], Messages.NotExist);
-                }
+                    var entity = await _repository.FetchByIdAsync(id, token);
+                    if (entity != null)
+                    {
+                        entity = _mapper.Map(model, entity);
+                        var data = await _repository.UpdateAsync(id, entity, token);
+                        result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
+                    }
+                    else
+                    {
+                        result.Set(StatusCode.NotExists, [], Messages.NotExist);
+                    }
+
+                }, ct);
 
                 return result.IsSuccess;
             }, ct);
@@ -111,25 +116,8 @@ public abstract class RetryCrudServiceBase<TRepository, TKey, TEntity, TListItem
         {
             await RetryHelper.RetryUntilAsync(SecondsBetweenRetries, MaxRetries, async () =>
             {
-                IResponse<bool> permission = await CanDelete(id, ct);
-                if (!permission.IsSuccess)
-                {
-                    result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
-                    return permission.StatusCode != StatusCode.Exception;
-                }
-
-                if (!permission.Data)
-                {
-                    result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
-                    return true;
-                }
-
-                ct.ThrowIfCancellationRequested();
-                await _repository.DeleteAsync(id, ct);
-
-                result.Set(StatusCode.Succeeded, true);
-
-                return result.IsSuccess;
+                await DeleteWithinPolicyAsync(id, result, ct);
+                return result.StatusCode != StatusCode.Exception;
             }, ct);
         });
 

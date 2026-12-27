@@ -131,20 +131,20 @@ public abstract class MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchV
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Edit, _logger);
 
-        await result.FillAsync(async () =>
+        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
         {
-            var entity = await _repository.FetchByIdAsync(id, ct);
+            var entity = await _repository.FetchByIdAsync(id, token);
             if (entity != null)
             {
                 entity = _mapper.Map(model, entity);
-                var isEditted = await _repository.UpdateAsync(id, entity);
+                var isEditted = await _repository.UpdateAsync(id, entity, token);
                 result.Set(StatusCode.Succeeded, isEditted);
             }
             else
             {
                 result.Set(StatusCode.NotExists);
             }
-        });
+        }, ct));
 
         return result;
     }
@@ -176,27 +176,10 @@ public abstract class MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchV
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-
-        await result.FillAsync(async () =>
-        {
-            IResponse<bool> permission = await CanDelete(id, ct);
-            if (!permission.IsSuccess)
-            {
-                result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
-                return;
-            }
-
-            if (!permission.Data)
-            {
-                result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
-                return;
-            }
-
-            ct.ThrowIfCancellationRequested();
-            await _repository.DeleteAsync(id, ct);
-            result.Set(StatusCode.Succeeded, true);
-        });
-
+        bool hasCustomPolicy = RepositoryMutationPolicy.HasCustomDeletePolicy(GetType(),
+            typeof(MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM, TNewVM, TEditableVM>),
+            typeof(TKey), typeof(TEntity));
+        await result.FillAsync(() => RepositoryMutationPolicy.DeleteAsync(_repository, id, CanDelete, hasCustomPolicy, result, ct));
         return result;
     }
 }
