@@ -94,17 +94,21 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
 
     public virtual async Task<IResponse<TVM>> Get(TKey id, CancellationToken ct = default)
     {
-        var result = new Response<TVM>(GetType().Name, OperationType.Fetch, _logger);
+        CheckedSnapshotResponse<TVM> result = new(GetType().Name, _logger);
 
         await result.FillAsync(async () =>
         {
-            string item = await GetCurrentDatabase()
+            ct.ThrowIfCancellationRequested();
+            RedisValue snapshot = await GetCurrentDatabase()
                 .HashGetAsync(rKey, new RedisValue(id.ToString()));
+            ct.ThrowIfCancellationRequested();
+            string item = snapshot;
 
             if (!string.IsNullOrWhiteSpace(item))
             {
-                var model = JsonSerializer.Deserialize<TModel>(item);
-                var value = mapper.Map<TVM>(model);
+                TModel model = JsonSerializer.Deserialize<TModel>(item);
+                TVM value = mapper.Map<TVM>(model);
+                result.Snapshot = snapshot;
                 result.Set(StatusCode.Succeeded, value);
             }
             else
@@ -237,9 +241,21 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         return ValueTask.FromResult(true);
     }
 
-    public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
+    private sealed class CheckedSnapshotResponse<TValue>(string serviceName, ILogger logger)
+        : Response<TValue>(serviceName, OperationType.Fetch, logger)
     {
-        IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Fetch, _logger);
+        // Internal evidence only. Do not expose cached JSON in the public response payload.
+        internal RedisValue Snapshot { get; set; }
+    }
+
+    public virtual Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
+    {
+        return CheckDeletePermission(id, ct);
+    }
+
+    private async Task<IResponse<bool>> CheckDeletePermission(TKey id, CancellationToken ct)
+    {
+        CheckedSnapshotResponse<bool> result = new(ServiceName, _logger);
         return await result.FillAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
@@ -251,15 +267,61 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
             }
 
             ct.ThrowIfCancellationRequested();
-            string item = await GetCurrentDatabase().HashGetAsync(rKey, new RedisValue(id.ToString()));
+            RedisValue snapshot;
+            if (visible is CheckedSnapshotResponse<TVM> checkedVisibility && !checkedVisibility.Snapshot.IsNull)
+            {
+                // The normal virtual Get path provides the exact value whose visibility was checked.
+                snapshot = checkedVisibility.Snapshot;
+            }
+            else
+            {
+                // Custom Get implementations can return their own response. Recheck visibility
+                // after capturing the value so the conditional delete cannot use a later record.
+                snapshot = await GetCurrentDatabase().HashGetAsync(rKey, new RedisValue(id.ToString()));
+                IResponse<TVM> rechecked = await Get(id, ct);
+                if (!rechecked.IsSuccess)
+                {
+                    result.Set(rechecked.StatusCode, rechecked.DeveloperMessages, rechecked.UserMessage);
+                    return;
+                }
+                if (rechecked is CheckedSnapshotResponse<TVM> latest && latest.Snapshot != snapshot)
+                {
+                    result.Set(StatusCode.Failed, [], "The entity changed while checking deletion. Try again.");
+                    return;
+                }
+            }
+            string item = snapshot;
             if (string.IsNullOrWhiteSpace(item) || JsonSerializer.Deserialize<TModel>(item) is not TModel entity)
             {
                 result.Set(StatusCode.NotExists, [], Messages.NotExist);
                 return;
             }
 
-            result.Set(StatusCode.Succeeded, await CanDeleteEntityAsync(entity, ct));
+            bool allowed = await CanDeleteEntityAsync(entity, ct);
+            ct.ThrowIfCancellationRequested();
+            if (allowed)
+            {
+                result.Snapshot = snapshot;
+            }
+            result.Set(StatusCode.Succeeded, allowed);
         });
+    }
+
+    private static bool CheckDeletionResult(IResponse<bool> permission, IResponse<bool> result)
+    {
+        if (!permission.IsSuccess)
+        {
+            result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
+            return false;
+        }
+
+        if (!permission.Data)
+        {
+            result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+            return false;
+        }
+
+        return true;
     }
 
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
@@ -268,21 +330,55 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         return await result.FillAsync(async () =>
         {
             IResponse<bool> permission = await CanDelete(id, ct);
-            if (!permission.IsSuccess)
+            if (!CheckDeletionResult(permission, result))
             {
-                result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
                 return;
             }
 
-            if (!permission.Data)
+            RedisValue snapshot;
+            if (permission is CheckedSnapshotResponse<bool> checkedPermission && !checkedPermission.Snapshot.IsNull)
             {
-                result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
-                return;
+                snapshot = checkedPermission.Snapshot;
+            }
+            else
+            {
+                // An override may return its own response. Obtain an exact guarded value,
+                // then recheck the custom permission before attempting the conditional remove.
+                IResponse<bool> basePermission = await CheckDeletePermission(id, ct);
+                if (!CheckDeletionResult(basePermission, result))
+                {
+                    return;
+                }
+                snapshot = ((CheckedSnapshotResponse<bool>)basePermission).Snapshot;
+                IResponse<bool> checkedOverride = await CanDelete(id, ct);
+                if (!CheckDeletionResult(checkedOverride, result))
+                {
+                    return;
+                }
+                if (checkedOverride is CheckedSnapshotResponse<bool> latest && latest.Snapshot != snapshot)
+                {
+                    result.Set(StatusCode.Failed, [], "The entity changed while checking deletion. Try again.");
+                    return;
+                }
             }
 
             ct.ThrowIfCancellationRequested();
-            bool deleted = await GetCurrentDatabase().HashDeleteAsync(rKey, new RedisValue(id.ToString()));
-            result.Set(deleted ? StatusCode.Succeeded : StatusCode.NotExists, deleted);
+            // Redis executes the comparison and removal as one operation. An edit that
+            // changes the field after the asynchronous policy check invalidates deletion.
+            const string script = """
+                local current = redis.call('HGET', KEYS[1], ARGV[1])
+                if not current then return 0 end
+                if current ~= ARGV[2] then return -1 end
+                return redis.call('HDEL', KEYS[1], ARGV[1])
+                """;
+            int deleted = (int)await GetCurrentDatabase().ScriptEvaluateAsync(script,
+                [rKey], [new RedisValue(id.ToString()), snapshot]);
+            if (deleted == -1)
+            {
+                result.Set(StatusCode.Failed, [], "The entity changed while checking deletion. Try again.");
+                return;
+            }
+            result.Set(deleted == 1 ? StatusCode.Succeeded : StatusCode.NotExists, deleted == 1);
         });
     }
 
