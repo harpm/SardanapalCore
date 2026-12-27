@@ -243,6 +243,14 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         return await result.FillAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
+            IResponse<TVM> visible = await Get(id, ct);
+            if (!visible.IsSuccess)
+            {
+                result.Set(visible.StatusCode, visible.DeveloperMessages, visible.UserMessage);
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
             string item = await GetCurrentDatabase().HashGetAsync(rKey, new RedisValue(id.ToString()));
             if (string.IsNullOrWhiteSpace(item) || JsonSerializer.Deserialize<TModel>(item) is not TModel entity)
             {
