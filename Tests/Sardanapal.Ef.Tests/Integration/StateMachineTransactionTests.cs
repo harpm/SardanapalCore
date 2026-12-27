@@ -185,6 +185,33 @@ namespace Sardanapal.Ef.Tests.Integration
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
+        public async Task StatableServicesAllowDeletionWhenHandlerDoesNotOverridePolicy(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            int id = (await context.Invoices.SingleAsync()).Id;
+            IMapper mapper = new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
+            EFDatabaseManager<InvoiceContext> manager = new(context);
+            InvoiceRepository repository = new(context);
+            IStateMachineHandler<Invoice, InvoiceState> handler = new DefaultDeleteInvoiceHandler();
+            IStatableCrudService<int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel> service =
+                panel ? new InvoicePanelService(manager, repository, mapper, handler)
+                    : new InvoiceCrudService(manager, repository, mapper, handler);
+
+            IResponse<bool> permission = await service.CanDelete(id);
+            Assert.True(permission.IsSuccess);
+            Assert.True(permission.Data);
+            Assert.True((await service.Delete(id)).IsSuccess);
+
+            await using InvoiceContext verification = new(options);
+            Assert.Empty(await verification.Invoices.ToListAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
         public async Task ChangeStateAndDeleteRespectHandlerPolicies(bool panel)
         {
             await using SqliteConnection connection = new("Data Source=:memory:");
@@ -509,6 +536,25 @@ namespace Sardanapal.Ef.Tests.Integration
             protected override void OnModelCreating(ModelBuilder modelBuilder)
             {
                 modelBuilder.Entity<Invoice>().Property(invoice => invoice.Version).IsConcurrencyToken();
+            }
+        }
+
+        private sealed class DefaultDeleteInvoiceHandler()
+            : StateMachineHandlerBase<Invoice, InvoiceState>([])
+        {
+            protected override InvoiceState? GetState(Invoice entity)
+            {
+                return entity.State;
+            }
+
+            protected override IEnumerable<InitialState<Invoice, InvoiceState>> GetInitialStates(Invoice entity)
+            {
+                return [new(InvoiceState.Draft)];
+            }
+
+            protected override void SetState(Invoice entity, InvoiceState state)
+            {
+                entity.ApplyState(state);
             }
         }
 

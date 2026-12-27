@@ -41,12 +41,12 @@ public abstract class StateMachineHandlerBase<TEntity, TState> : IStateMachineHa
         return ValueTask.FromResult(false);
     }
 
-    /// <summary>Returns whether deletion is allowed for this entity. Workflows must opt in.</summary>
+    /// <summary>Returns whether deletion is allowed for this entity. Deletion is allowed unless the workflow overrides this policy.</summary>
     public virtual ValueTask<bool> CanDeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
         cancellationToken.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(false);
+        return ValueTask.FromResult(true);
     }
 
     /// <summary>Runs before the in-memory change, within the caller's transaction.

@@ -26,11 +26,11 @@ namespace Sardanapal.Domain.Tests.Unit
         }
 
         [Fact]
-        public async Task DeletionIsDeniedByDefaultAndHonorsCancellation()
+        public async Task DeletionIsAllowedByDefaultAndHonorsCancellation()
         {
             IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler();
             Invoice invoice = new();
-            Assert.False(await handler.CanDeleteAsync(invoice));
+            Assert.True(await handler.CanDeleteAsync(invoice));
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await handler.CanDeleteAsync(invoice, cancellation.Token));
