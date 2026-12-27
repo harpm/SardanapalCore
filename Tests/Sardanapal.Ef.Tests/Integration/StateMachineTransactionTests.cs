@@ -128,6 +128,38 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task FailedTransitionDoesNotLeakIntoNextSave(bool panel, bool ambient)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            Invoice invoice = await context.Invoices.SingleAsync();
+            await using IDbContextTransaction? transaction = ambient ? await context.Database.BeginTransactionAsync() : null;
+            Invoice unrelated = new();
+            unrelated.ApplyState(InvoiceState.Draft);
+            unrelated.SetLineCount(4);
+            context.Add(unrelated);
+            var service = CreateService(context, panel, failSubscriber: true);
+
+            Assert.Equal(StatusCode.Exception, (await service.ChangeState(invoice.Id, InvoiceState.Finalized)).StatusCode);
+            Assert.Equal(InvoiceState.Draft, invoice.State);
+            Assert.Equal(EntityState.Added, context.Entry(unrelated).State);
+            Assert.Empty(context.ChangeTracker.Entries<InvoiceHistory>());
+            await context.SaveChangesAsync();
+            if (transaction is not null) await transaction.CommitAsync();
+
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(2, await verification.Invoices.CountAsync());
+            Assert.All(await verification.Invoices.ToListAsync(), item => Assert.Equal(InvoiceState.Draft, item.State));
+            Assert.Empty(await verification.History.ToListAsync());
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public async Task ChangeStateUsesCallersTransaction(bool panel)

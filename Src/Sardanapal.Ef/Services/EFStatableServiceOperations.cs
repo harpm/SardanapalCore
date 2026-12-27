@@ -87,9 +87,7 @@ namespace Sardanapal.Service
             IResponse<bool> response = new Response<bool>(serviceName, OperationType.Edit, logger);
             await response.FillAsync(async () =>
             {
-                await using IDbContextTransaction? transaction = databaseManager.HasActiveTransaction
-                    ? null
-                    : await databaseManager.CreatTransactionAsync(ct);
+                await using IEFMutationScope mutation = await databaseManager.BeginMutationAsync(ct: ct);
 
                 TEntity entity = await repository.FetchByIdAsync(id, ct);
                 if (entity is null)
@@ -106,10 +104,7 @@ namespace Sardanapal.Service
                 }
 
                 await databaseManager.SaveChangesAsync(ct);
-                if (transaction is not null)
-                {
-                    await transaction.CommitAsync(ct);
-                }
+                await mutation.CommitAsync(ct);
 
                 response.Set(StatusCode.Succeeded, true);
             });
