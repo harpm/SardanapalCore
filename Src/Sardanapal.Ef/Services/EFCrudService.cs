@@ -11,6 +11,7 @@ using Sardanapal.Ef.Helper;
 using Sardanapal.Localization;
 using Sardanapal.ViewModel.Models;
 using Sardanapal.ViewModel.Response;
+using System.Data;
 
 namespace Sardanapal.Service;
 
@@ -210,7 +211,8 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
         await result.FillAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
-            TEntity entity = await _repository.FetchByIdAsync(id, ct);
+            TEntity? entity = await _repository.FetchAll(ct).AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.Id.Equals(id), ct);
             if (entity is null)
             {
                 result.Set(StatusCode.NotExists, [], Messages.NotExist);
@@ -228,6 +230,9 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
 
         await result.FillAsync(async () =>
         {
+            // The policy query and deletion must share a relational concurrency boundary.
+            // Fail safely if an existing transaction cannot provide serializable isolation.
+            await using IEFMutationScope mutation = await _dbManager.BeginMutationAsync(IsolationLevel.Serializable, ct);
             IResponse<bool> permission = await CanDelete(id, ct);
             if (!permission.IsSuccess)
             {
@@ -244,6 +249,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             ct.ThrowIfCancellationRequested();
             await _repository.DeleteAsync(id, ct);
             await _dbManager.SaveChangesAsync(ct);
+            await mutation.CommitAsync(ct);
 
             result.Set(StatusCode.Succeeded, true);
         });

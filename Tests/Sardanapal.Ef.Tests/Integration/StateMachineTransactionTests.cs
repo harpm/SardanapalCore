@@ -122,6 +122,66 @@ namespace Sardanapal.Ef.Tests.Integration
             Assert.Equal(InvoiceState.Draft, persisted.State);
         }
 
+        [Fact]
+        public async Task DeleteHoldsPolicyAndMutationTogetherAgainstConcurrentWrite()
+        {
+            string connectionString = $"Data Source=guard-{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Default Timeout=1";
+            await using SqliteConnection connection = new(connectionString);
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext deletingContext = new(options);
+            int id = (await deletingContext.Invoices.SingleAsync()).Id;
+            await using SqliteConnection competingConnection = new(connectionString);
+            await competingConnection.OpenAsync();
+            bool writeBlocked = false;
+            var service = CreateService(deletingContext, panel: false, deleteObserver: () =>
+            {
+                using SqliteCommand command = competingConnection.CreateCommand();
+                command.CommandText = "UPDATE Invoices SET State = $state WHERE Id = $id";
+                command.Parameters.AddWithValue("$state", (int)InvoiceState.Finalized);
+                command.Parameters.AddWithValue("$id", id);
+                command.CommandTimeout = 1;
+                SqliteException blocked = Assert.Throws<SqliteException>(() => command.ExecuteNonQuery());
+                Assert.Contains(blocked.SqliteErrorCode, new[] { 5, 6 }); // SQLITE_BUSY / SQLITE_LOCKED
+                writeBlocked = true;
+            });
+
+            Assert.True((await service.Delete(id)).IsSuccess);
+            Assert.True(writeBlocked);
+            await using InvoiceContext verification = new(options);
+            Assert.Empty(await verification.Invoices.ToListAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task DeleteRechecksThePersistedStateInsideSerializableTransaction(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext deletingContext = new(options);
+            Invoice staleDraft = await deletingContext.Invoices.SingleAsync();
+            await using (InvoiceContext changingContext = new(options))
+            {
+                var changingService = CreateService(changingContext, panel);
+                Assert.True((await changingService.ChangeState(staleDraft.Id, InvoiceState.Finalized)).IsSuccess);
+            }
+
+            bool checkedInTransaction = false;
+            var deletingService = CreateService(deletingContext, panel, deleteObserver: () =>
+            {
+                Assert.Equal(System.Data.IsolationLevel.Serializable,
+                    deletingContext.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
+                checkedInTransaction = true;
+            });
+            Assert.Equal(InvoiceState.Draft, staleDraft.State);
+            Assert.Equal(StatusCode.Forbidden, (await deletingService.Delete(staleDraft.Id)).StatusCode);
+            Assert.True(checkedInTransaction);
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(InvoiceState.Finalized, (await verification.Invoices.FindAsync(staleDraft.Id))!.State);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -369,12 +429,12 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         private static IStatableCrudService<int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>
-            CreateService(InvoiceContext context, bool panel, bool failSubscriber = false, IMapper? mapperOverride = null)
+            CreateService(InvoiceContext context, bool panel, bool failSubscriber = false, IMapper? mapperOverride = null, Action? deleteObserver = null)
         {
             IMapper mapper = mapperOverride ?? new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
             EFDatabaseManager<InvoiceContext> manager = new(context);
             InvoiceRepository repository = new(context);
-            IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler(context, failAfterWrite: false);
+            IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler(context, failAfterWrite: false, deleteObserver);
             if (failSubscriber)
             {
                 handler.AfterTransition += async (transition, ct) =>
@@ -452,7 +512,7 @@ namespace Sardanapal.Ef.Tests.Integration
             }
         }
 
-        private sealed class InvoiceHandler(InvoiceContext context, bool failAfterWrite)
+        private sealed class InvoiceHandler(InvoiceContext context, bool failAfterWrite, Action? deleteObserver = null)
             : StateMachineHandlerBase<Invoice, InvoiceState>([new(InvoiceState.Draft, InvoiceState.Finalized, (invoice, _) => ValueTask.FromResult(invoice.LineCount > 0))])
         {
             protected override InvoiceState? GetState(Invoice entity)
@@ -474,6 +534,7 @@ namespace Sardanapal.Ef.Tests.Integration
             public override ValueTask<bool> CanDeleteAsync(Invoice entity, CancellationToken cancellationToken = default)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                deleteObserver?.Invoke();
                 return ValueTask.FromResult(entity.State == InvoiceState.Draft);
             }
 
