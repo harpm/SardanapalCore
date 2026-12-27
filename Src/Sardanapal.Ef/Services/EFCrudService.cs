@@ -151,6 +151,11 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
         return ValueTask.FromResult(true);
     }
 
+    protected virtual Task<bool> IsEditStateUnchangedAsync(TEditableVM model, TEntity entity, CancellationToken ct)
+    {
+        return Task.FromResult(true);
+    }
+
     protected virtual void MapEditableEntity(TEditableVM model, TEntity entity)
     {
         _mapper.Map(model, entity);
@@ -171,6 +176,12 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
                     return;
                 }
 
+                if (!await IsEditStateUnchangedAsync(Model, entity, ct))
+                {
+                    result.Set(StatusCode.Forbidden, [], "State cannot be changed through Edit. Use ChangeState.");
+                    return;
+                }
+
                 MapEditableEntity(Model, entity);
                 var data = await _repository.UpdateAsync(id, entity, ct);
                 await _dbManager.SaveChangesAsync(ct);
@@ -185,13 +196,52 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
         return result;
     }
 
+    protected virtual ValueTask<bool> CanDeleteEntityAsync(TEntity entity, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(true);
+    }
+
+    public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
+    {
+        IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Fetch, _logger);
+        await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            TEntity entity = await _repository.FetchByIdAsync(id, ct);
+            if (entity is null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+                return;
+            }
+
+            result.Set(StatusCode.Succeeded, await CanDeleteEntityAsync(entity, ct));
+        });
+        return result;
+    }
+
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
 
         await result.FillAsync(async () =>
         {
+            IResponse<bool> permission = await CanDelete(id, ct);
+            if (!permission.IsSuccess)
+            {
+                result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
+                return;
+            }
+
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
             await _repository.DeleteAsync(id, ct);
+            await _dbManager.SaveChangesAsync(ct);
 
             result.Set(StatusCode.Succeeded, true);
         });

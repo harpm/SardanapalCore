@@ -14,5 +14,7 @@ namespace Sardanapal.Contract.IService
         where TEditableVM : class, new()
     {
         Task<IResponse<TKey>> Add(TNewVM model, TState initialState, CancellationToken ct);
+
+        Task<IResponse<bool>> ChangeState(TKey id, TState state, CancellationToken ct = default);
     }
 }

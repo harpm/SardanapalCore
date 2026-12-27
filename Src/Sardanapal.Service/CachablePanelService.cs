@@ -143,6 +143,20 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
 
         await result.FillAsync(async () =>
         {
+            IResponse<bool> permission = await CanDelete(Id, ct);
+            if (!permission.IsSuccess)
+            {
+                result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
+                return;
+            }
+
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
             await _repository.DeleteAsync(Id, ct);
 
             await _cacheRepository.DeleteAsync(Id, ct);

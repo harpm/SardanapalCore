@@ -111,7 +111,21 @@ public abstract class RetryCrudServiceBase<TRepository, TKey, TEntity, TListItem
         {
             await RetryHelper.RetryUntilAsync(SecondsBetweenRetries, MaxRetries, async () =>
             {
-                await _repository.DeleteAsync(id);
+                IResponse<bool> permission = await CanDelete(id, ct);
+                if (!permission.IsSuccess)
+                {
+                    result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
+                    return permission.StatusCode != StatusCode.Exception;
+                }
+
+                if (!permission.Data)
+                {
+                    result.Set(StatusCode.Forbidden, [], "The entity cannot be deleted.");
+                    return true;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                await _repository.DeleteAsync(id, ct);
 
                 result.Set(StatusCode.Succeeded, true);
 

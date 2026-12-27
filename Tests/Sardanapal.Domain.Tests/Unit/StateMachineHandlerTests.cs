@@ -26,6 +26,17 @@ namespace Sardanapal.Domain.Tests.Unit
         }
 
         [Fact]
+        public async Task DeletionIsDeniedByDefaultAndHonorsCancellation()
+        {
+            IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler();
+            Invoice invoice = new();
+            Assert.False(await handler.CanDeleteAsync(invoice));
+            using CancellationTokenSource cancellation = new();
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await handler.CanDeleteAsync(invoice, cancellation.Token));
+        }
+
+        [Fact]
         public async Task MultipleInitialStatesRequireAnEligibleSelection()
         {
             Invoice invoice = new() { CanImport = true };

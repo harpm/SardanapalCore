@@ -1,0 +1,119 @@
+using AutoMapper;
+using Microsoft.Extensions.Logging.Abstractions;
+using Sardanapal.Contract.IService.ICrud;
+using Sardanapal.Domain.Model;
+using Sardanapal.Service.Repository;
+using Sardanapal.ViewModel.Models;
+using Sardanapal.ViewModel.Response;
+using Xunit;
+
+namespace Sardanapal.Service.Tests.Unit
+{
+    public class DeletePolicyTests
+    {
+        [Theory]
+        [InlineData("crud")]
+        [InlineData("retry")]
+        [InlineData("cached")]
+        [InlineData("memory-panel")]
+        public async Task DeniedDeleteDoesNotWriteToRepositoryOrCache(string variant)
+        {
+            ItemRepository repository = new();
+            ItemRepository cache = new();
+            await repository.AddAsync(new() { Id = 1, Locked = true });
+            await cache.AddAsync(new() { Id = 1, Locked = false });
+            IMapper mapper = new MapperConfiguration(_ => { }).CreateMapper();
+            IDeleteService<int> service = variant switch
+            {
+                "crud" => new Crud(repository, mapper),
+                "retry" => new Retry(repository, mapper),
+                "cached" => new Cached(repository, cache, mapper),
+                _ => new MemoryPanel(repository, mapper)
+            };
+
+            IResponse<bool> denied = await service.CanDelete(1);
+            Assert.True(denied.IsSuccess);
+            Assert.False(denied.Data);
+            Assert.Equal(StatusCode.Forbidden, (await service.Delete(1)).StatusCode);
+            Assert.NotNull(await repository.FetchByIdAsync(1));
+            Assert.NotNull(await cache.FetchByIdAsync(1));
+
+            (await repository.FetchByIdAsync(1)).Locked = false;
+            Assert.True((await service.CanDelete(1)).Data);
+            Assert.True((await service.Delete(1)).IsSuccess);
+            Assert.Null(await repository.FetchByIdAsync(1));
+            if (variant == "cached")
+            {
+                Assert.Null(await cache.FetchByIdAsync(1));
+            }
+        }
+
+        private sealed class Item : BaseEntityModel<int>
+        {
+            public bool Locked { get; set; }
+        }
+
+        private sealed class Model;
+        private sealed class ItemRepository : MemoryRepositoryBase<int, Item>;
+
+        private sealed class Crud(ItemRepository repository, IMapper mapper)
+            : CrudServiceBase<ItemRepository, int, Item, Model, Model, Model, Model>(repository, mapper, NullLogger.Instance)
+        {
+            protected override string ServiceName => "Crud";
+            protected override ValueTask<bool> CanDeleteEntityAsync(Item entity, CancellationToken ct)
+            {
+                return ValueTask.FromResult(!entity.Locked);
+            }
+            public override Task<IResponse<GridVM<int, T>>> GetAll<T>(GridSearchModelVM<int, Model> searchModel = null, CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+        }
+
+        private sealed class Retry(ItemRepository repository, IMapper mapper)
+            : RetryCrudServiceBase<ItemRepository, int, Item, Model, Model, Model, Model, Model>(repository, mapper, NullLogger.Instance)
+        {
+            protected override string ServiceName => "Retry";
+            protected override ValueTask<bool> CanDeleteEntityAsync(Item entity, CancellationToken ct)
+            {
+                return ValueTask.FromResult(!entity.Locked);
+            }
+            public override Task<IResponse<GridVM<int, T>>> GetAll<T>(GridSearchModelVM<int, Model> searchModel = null, CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+        }
+
+        private sealed class Cached(ItemRepository repository, ItemRepository cache, IMapper mapper)
+            : CachablePanelServiceBase<ItemRepository, ItemRepository, int, Item, Model, Model, Model, Model>(repository, mapper, cache, NullLogger.Instance)
+        {
+            protected override string ServiceName => "Cached";
+            protected override ValueTask<bool> CanDeleteEntityAsync(Item entity, CancellationToken ct)
+            {
+                return ValueTask.FromResult(!entity.Locked);
+            }
+            public override Task<IResponse<GridVM<int, T>>> GetAll<T>(GridSearchModelVM<int, Model> searchModel = null, CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+            public override Task<IResponse<GridVM<int, SelectOptionVM<int, object>>>> GetDictionary(GridSearchModelVM<int, Model> searchModel = null, CancellationToken ct = default)
+            {
+                throw new NotSupportedException();
+            }
+        }
+
+        private sealed class MemoryPanel(ItemRepository repository, IMapper mapper)
+            : MemoryPanelServiceBase<ItemRepository, int, Item, Model, Model, Model, Model>(repository, mapper, NullLogger.Instance)
+        {
+            protected override string ServiceName => "MemoryPanel";
+            protected override ValueTask<bool> CanDeleteEntityAsync(Item entity, CancellationToken ct)
+            {
+                return ValueTask.FromResult(!entity.Locked);
+            }
+            protected override IEnumerable<Item> Search(IEnumerable<Item> entities, Model searchVM)
+            {
+                return entities;
+            }
+        }
+    }
+}

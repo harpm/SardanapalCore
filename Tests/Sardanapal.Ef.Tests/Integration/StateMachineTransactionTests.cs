@@ -48,7 +48,20 @@ namespace Sardanapal.Ef.Tests.Integration
             Assert.Equal(StatusCode.Failed, rejected.StatusCode);
             Assert.Equal(3, await context.Invoices.CountAsync());
 
-            Assert.True((await crud.Edit(invoice.Id, new() { LineCount = 3, State = InvoiceState.Finalized })).IsSuccess);
+            IResponse<bool> illegalEdit = await crud.Edit(invoice.Id, new() { LineCount = 9, State = InvoiceState.Finalized });
+            Assert.Equal(StatusCode.Forbidden, illegalEdit.StatusCode);
+            Assert.Contains("ChangeState", illegalEdit.UserMessage);
+            Assert.Equal(InvoiceState.ImportedDraft, invoice.State);
+            Assert.Equal(2, invoice.LineCount);
+            await context.SaveChangesAsync();
+            await using (InvoiceContext verification = new(options))
+            {
+                Invoice persisted = await verification.Invoices.FindAsync(invoice.Id);
+                Assert.Equal(InvoiceState.ImportedDraft, persisted.State);
+                Assert.Equal(2, persisted.LineCount);
+            }
+
+            Assert.True((await crud.Edit(invoice.Id, new() { LineCount = 3, State = InvoiceState.ImportedDraft })).IsSuccess);
             Assert.Equal(InvoiceState.ImportedDraft, invoice.State);
             Assert.Equal(3, invoice.LineCount);
 
@@ -57,6 +70,84 @@ namespace Sardanapal.Ef.Tests.Integration
             Assert.Equal(StatusCode.Forbidden, (await crud.Edit(invoice.Id, new() { LineCount = 9, State = InvoiceState.Draft })).StatusCode);
             Assert.Equal(3, invoice.LineCount);
             Assert.Equal(InvoiceState.Finalized, invoice.State);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ChangeStateAndDeleteRespectHandlerPolicies(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            var service = CreateService(context, panel);
+            int id = (await context.Invoices.SingleAsync()).Id;
+            Assert.Equal(StatusCode.NotExists, (await service.ChangeState(404, InvoiceState.Finalized)).StatusCode);
+            Assert.Equal(StatusCode.Forbidden, (await service.ChangeState(id, InvoiceState.ImportedDraft)).StatusCode);
+            Assert.True((await service.CanDelete(id)).Data);
+            Invoice invoice = (await context.Invoices.FindAsync(id))!;
+            invoice.SetLineCount(0);
+            await context.SaveChangesAsync();
+            Assert.Equal(StatusCode.Forbidden, (await service.ChangeState(id, InvoiceState.Finalized)).StatusCode);
+            Assert.Equal(InvoiceState.Draft, invoice.State);
+            invoice.SetLineCount(1);
+            await context.SaveChangesAsync();
+            Assert.True((await service.ChangeState(id, InvoiceState.Finalized)).IsSuccess);
+            Assert.False((await service.CanDelete(id)).Data);
+            Assert.Equal(StatusCode.Forbidden, (await service.Delete(id)).StatusCode);
+            Assert.Equal(StatusCode.NotExists, (await service.Delete(404)).StatusCode);
+            int draftId = (await service.Add(new() { LineCount = 1 })).Data;
+            Assert.True((await service.Delete(draftId)).IsSuccess);
+
+            await using InvoiceContext verification = new(options);
+            Invoice remaining = await verification.Invoices.SingleAsync();
+            Assert.Equal(id, remaining.Id);
+            Assert.Equal(InvoiceState.Finalized, remaining.State);
+            Assert.Single(await verification.History.ToListAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ChangeStateRollsBackWhenTheHookFails(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using (InvoiceContext context = new(options))
+            {
+                var service = CreateService(context, panel, failSubscriber: true);
+                int id = (await context.Invoices.SingleAsync()).Id;
+                Assert.Equal(StatusCode.Exception, (await service.ChangeState(id, InvoiceState.Finalized)).StatusCode);
+            }
+
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(InvoiceState.Draft, (await verification.Invoices.SingleAsync()).State);
+            Assert.Empty(await verification.History.ToListAsync());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ChangeStateUsesCallersTransaction(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using (InvoiceContext context = new(options))
+            {
+                await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync();
+                var service = CreateService(context, panel);
+                int id = (await context.Invoices.SingleAsync()).Id;
+                Assert.True((await service.ChangeState(id, InvoiceState.Finalized)).IsSuccess);
+                Assert.Same(transaction, context.Database.CurrentTransaction);
+                await transaction.RollbackAsync();
+            }
+
+            await using InvoiceContext verification = new(options);
+            Assert.Equal(InvoiceState.Draft, (await verification.Invoices.SingleAsync()).State);
+            Assert.Empty(await verification.History.ToListAsync());
         }
 
         [Fact]
@@ -259,7 +350,7 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         private sealed class InvoiceHandler(InvoiceContext context, bool failAfterWrite)
-            : StateMachineHandlerBase<Invoice, InvoiceState>([new(InvoiceState.Draft, InvoiceState.Finalized)])
+            : StateMachineHandlerBase<Invoice, InvoiceState>([new(InvoiceState.Draft, InvoiceState.Finalized, (invoice, _) => ValueTask.FromResult(invoice.LineCount > 0))])
         {
             protected override InvoiceState? GetState(Invoice entity)
             {
@@ -275,6 +366,12 @@ namespace Sardanapal.Ef.Tests.Integration
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 return ValueTask.FromResult(entity.State is InvoiceState.Draft or InvoiceState.ImportedDraft);
+            }
+
+            public override ValueTask<bool> CanDeleteAsync(Invoice entity, CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(entity.State == InvoiceState.Draft);
             }
 
             protected override void SetState(Invoice entity, InvoiceState state)

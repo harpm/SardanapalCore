@@ -59,6 +59,13 @@ public class MemoryCrudServiceTests
         {
         }
 
+        public bool AllowDeletion { get; set; } = true;
+
+        protected override ValueTask<bool> CanDeleteEntityAsync(Item entity, CancellationToken ct)
+        {
+            return ValueTask.FromResult(AllowDeletion);
+        }
+
         protected override string ServiceName => "ItemService";
 
         protected override IEnumerable<Item> Search(IEnumerable<Item> entities, ItemSearchVM searchVM)
@@ -166,15 +173,31 @@ public class MemoryCrudServiceTests
     }
 
     [Fact]
-    public async Task Delete_ShouldSurfaceException_WhenIdMissing()
+    public async Task Delete_ShouldReturnNotExists_WhenIdMissing()
     {
-        // Arrange - repo.DeleteAsync throws KeyNotFoundException, FillAsync wraps it as Exception status
+        // Arrange
         var service = CreateService(out _);
 
         // Act
         IResponse<bool> result = await service.Delete(404);
 
         // Assert
-        result.StatusCode.Should().Be(StatusCode.Exception);
+        result.StatusCode.Should().Be(StatusCode.NotExists);
+    }
+
+    [Fact]
+    public async Task Delete_ShouldNotRemoveEntity_WhenPolicyDeniesDeletion()
+    {
+        ItemService service = CreateService(out ItemRepo repo);
+        await repo.AddAsync(new Item { Id = 1, Name = "a" });
+        service.AllowDeletion = false;
+        IResponse<bool> permission = await service.CanDelete(1);
+        permission.IsSuccess.Should().BeTrue();
+        permission.Data.Should().BeFalse();
+        (await service.Delete(1)).StatusCode.Should().Be(StatusCode.Forbidden);
+        (await repo.FetchByIdAsync(1)).Should().NotBeNull();
+        service.AllowDeletion = true;
+        (await service.Delete(1)).IsSuccess.Should().BeTrue();
+        (await repo.FetchByIdAsync(1)).Should().BeNull();
     }
 }
