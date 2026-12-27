@@ -2,7 +2,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using System.Data;
 
 namespace Sardanapal.Ef.UnitOfWork;
 
@@ -25,13 +24,6 @@ public class EFDatabaseManager<TUnitOfWork> : IEFDatabaseManager
     public virtual Task<IDbContextTransaction> CreatTransactionAsync(CancellationToken ct = default)
     {
         return _context.Database.BeginTransactionAsync(ct);
-    }
-
-    public IsolationLevel? CurrentTransactionIsolationLevel => _context.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel;
-
-    public virtual Task<IDbContextTransaction> CreatTransactionAsync(IsolationLevel isolationLevel, CancellationToken ct)
-    {
-        return _context.Database.BeginTransactionAsync(isolationLevel, ct);
     }
 
     public virtual int SaveChanges()

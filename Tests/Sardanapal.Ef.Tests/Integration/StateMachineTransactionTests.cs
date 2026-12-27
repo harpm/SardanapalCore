@@ -121,7 +121,7 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         [Fact]
-        public async Task DeleteHoldsPolicyAndMutationTogetherAgainstConcurrentWrite()
+        public async Task CallerSerializableTransactionProtectsDeleteAgainstConcurrentWrite()
         {
             string connectionString = $"Data Source=guard-{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Default Timeout=1";
             await using SqliteConnection connection = new(connectionString);
@@ -131,6 +131,7 @@ namespace Sardanapal.Ef.Tests.Integration
             int id = (await deletingContext.Invoices.SingleAsync()).Id;
             await using SqliteConnection competingConnection = new(connectionString);
             await competingConnection.OpenAsync();
+            await using IDbContextTransaction transaction = await deletingContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             bool writeBlocked = false;
             var service = CreateService(deletingContext, panel: false, deleteObserver: () =>
             {
@@ -146,6 +147,8 @@ namespace Sardanapal.Ef.Tests.Integration
 
             Assert.True((await service.Delete(id)).IsSuccess);
             Assert.True(writeBlocked);
+            Assert.Same(transaction, deletingContext.Database.CurrentTransaction);
+            await transaction.CommitAsync();
             await using InvoiceContext verification = new(options);
             Assert.Empty(await verification.Invoices.ToListAsync());
         }
@@ -153,7 +156,7 @@ namespace Sardanapal.Ef.Tests.Integration
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task DeleteRechecksThePersistedStateInsideSerializableTransaction(bool panel)
+        public async Task DeleteReadsPersistedStateWithoutOpeningTransaction(bool panel)
         {
             await using SqliteConnection connection = new("Data Source=:memory:");
             await connection.OpenAsync();
@@ -166,18 +169,42 @@ namespace Sardanapal.Ef.Tests.Integration
                 Assert.True((await changingService.ChangeState(staleDraft.Id, InvoiceState.Finalized)).IsSuccess);
             }
 
-            bool checkedInTransaction = false;
+            bool policyChecked = false;
             var deletingService = CreateService(deletingContext, panel, deleteObserver: () =>
             {
-                Assert.Equal(System.Data.IsolationLevel.Serializable,
-                    deletingContext.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
-                checkedInTransaction = true;
+                Assert.Null(deletingContext.Database.CurrentTransaction);
+                policyChecked = true;
             });
             Assert.Equal(InvoiceState.Draft, staleDraft.State);
             Assert.Equal(StatusCode.Forbidden, (await deletingService.Delete(staleDraft.Id)).StatusCode);
-            Assert.True(checkedInTransaction);
+            Assert.True(policyChecked);
             await using InvoiceContext verification = new(options);
             Assert.Equal(InvoiceState.Finalized, (await verification.Invoices.FindAsync(staleDraft.Id))!.State);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task DeleteSucceedsWithoutExplicitTransaction(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            int id = (await context.Invoices.SingleAsync()).Id;
+            bool policyChecked = false;
+            var service = CreateService(context, panel, deleteObserver: () =>
+            {
+                Assert.Null(context.Database.CurrentTransaction);
+                policyChecked = true;
+            });
+
+            Assert.True((await service.Delete(id)).IsSuccess);
+            Assert.True(policyChecked);
+            Assert.Null(context.Database.CurrentTransaction);
+
+            await using InvoiceContext verification = new(options);
+            Assert.Empty(await verification.Invoices.ToListAsync());
         }
 
         [Theory]
@@ -206,7 +233,7 @@ namespace Sardanapal.Ef.Tests.Integration
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task DeleteRejectsWeakerCallerTransactionBeforeCheckingPolicy(bool panel)
+        public async Task DeleteAcceptsCallerSelectedIsolationWithoutCommitting(bool panel)
         {
             await using SqliteConnection connection = new($"Data Source=weak-{Guid.NewGuid():N};Mode=Memory;Cache=Shared");
             await connection.OpenAsync();
@@ -218,8 +245,8 @@ namespace Sardanapal.Ef.Tests.Integration
                 int id = (await context.Invoices.SingleAsync()).Id;
                 bool policyCalled = false;
                 var service = CreateService(context, panel, deleteObserver: () => policyCalled = true);
-                Assert.Equal(StatusCode.Exception, (await service.Delete(id)).StatusCode);
-                Assert.False(policyCalled);
+                Assert.True((await service.Delete(id)).IsSuccess);
+                Assert.True(policyCalled);
                 Assert.Same(transaction, context.Database.CurrentTransaction);
                 await transaction.RollbackAsync();
             }
@@ -231,7 +258,7 @@ namespace Sardanapal.Ef.Tests.Integration
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public async Task DeleteRollsBackOwnedTransactionWhenSaveFails(bool panel)
+        public async Task DeleteReportsSaveFailureWithoutOpeningExplicitTransaction(bool panel)
         {
             await using SqliteConnection connection = new("Data Source=:memory:");
             await connection.OpenAsync();
@@ -241,8 +268,16 @@ namespace Sardanapal.Ef.Tests.Integration
                 await context.Database.ExecuteSqlRawAsync(
                     "CREATE TRIGGER reject_delete BEFORE DELETE ON Invoices BEGIN SELECT RAISE(ABORT, 'Deletion rejected'); END");
                 int id = (await context.Invoices.SingleAsync()).Id;
-                var service = CreateService(context, panel);
+                bool policyCalled = false;
+                IDbContextTransaction? observedTransaction = null;
+                var service = CreateService(context, panel, deleteObserver: () =>
+                {
+                    policyCalled = true;
+                    observedTransaction = context.Database.CurrentTransaction;
+                });
                 Assert.Equal(StatusCode.Exception, (await service.Delete(id)).StatusCode);
+                Assert.True(policyCalled);
+                Assert.Null(observedTransaction);
                 Assert.Null(context.Database.CurrentTransaction);
             }
 
@@ -271,7 +306,9 @@ namespace Sardanapal.Ef.Tests.Integration
             IResponse<bool> permission = await service.CanDelete(id);
             Assert.True(permission.IsSuccess);
             Assert.True(permission.Data);
+            Assert.Null(context.Database.CurrentTransaction);
             Assert.True((await service.Delete(id)).IsSuccess);
+            Assert.Null(context.Database.CurrentTransaction);
 
             await using InvoiceContext verification = new(options);
             Assert.Empty(await verification.Invoices.ToListAsync());
