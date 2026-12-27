@@ -2,6 +2,7 @@
 using AutoMapper;
 using AutoMapper.QueryableExtensions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Sardanapal.Ef.UnitOfWork;
 using Sardanapal.Contract.IModel;
@@ -230,9 +231,15 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
 
         await result.FillAsync(async () =>
         {
-            // The policy query and deletion must share a relational concurrency boundary.
-            // Fail safely if an existing transaction cannot provide serializable isolation.
-            await using IEFMutationScope mutation = await _dbManager.BeginMutationAsync(IsolationLevel.Serializable, ct);
+            // The permission query and deletion must share a serializable transaction.
+            if (_dbManager.HasActiveTransaction && _dbManager.CurrentTransactionIsolationLevel != IsolationLevel.Serializable)
+            {
+                throw new InvalidOperationException("The active transaction must use Serializable isolation.");
+            }
+
+            await using IDbContextTransaction? transaction = _dbManager.HasActiveTransaction
+                ? null
+                : await _dbManager.CreatTransactionAsync(IsolationLevel.Serializable, ct);
             IResponse<bool> permission = await CanDelete(id, ct);
             if (!permission.IsSuccess)
             {
@@ -249,7 +256,10 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             ct.ThrowIfCancellationRequested();
             await _repository.DeleteAsync(id, ct);
             await _dbManager.SaveChangesAsync(ct);
-            await mutation.CommitAsync(ct);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
 
             result.Set(StatusCode.Succeeded, true);
         });

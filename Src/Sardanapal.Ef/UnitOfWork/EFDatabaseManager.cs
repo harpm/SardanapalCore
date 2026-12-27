@@ -27,37 +27,11 @@ public class EFDatabaseManager<TUnitOfWork> : IEFDatabaseManager
         return _context.Database.BeginTransactionAsync(ct);
     }
 
-    public virtual async Task<IEFMutationScope> BeginMutationAsync(IsolationLevel? isolationLevel = null, CancellationToken ct = default)
+    public IsolationLevel? CurrentTransactionIsolationLevel => _context.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel;
+
+    public virtual Task<IDbContextTransaction> CreatTransactionAsync(IsolationLevel isolationLevel, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        EFTrackedChanges checkpoint = new(_context);
-        IDbContextTransaction? existing = _context.Database.CurrentTransaction;
-        if (existing is not null)
-        {
-            if (!existing.SupportsSavepoints)
-            {
-                throw new NotSupportedException("The active transaction must support savepoints for rollback-safe mutations.");
-            }
-
-            if (isolationLevel.HasValue && existing.GetDbTransaction().IsolationLevel != isolationLevel.Value)
-            {
-                throw new InvalidOperationException($"The active transaction must use {isolationLevel.Value} isolation.");
-            }
-
-            string savepoint = $"sd_{Guid.NewGuid():N}";
-            await existing.CreateSavepointAsync(savepoint, ct);
-            return new EFMutationScope(existing, false, savepoint, checkpoint);
-        }
-
-        IDbContextTransaction transaction = isolationLevel.HasValue
-            ? await _context.Database.BeginTransactionAsync(isolationLevel.Value, ct)
-            : await CreatTransactionAsync(ct);
-        return new EFMutationScope(transaction, true, null, checkpoint);
-    }
-
-    public virtual EFTrackedChanges CaptureTrackedChanges()
-    {
-        return new EFTrackedChanges(_context);
+        return _context.Database.BeginTransactionAsync(isolationLevel, ct);
     }
 
     public virtual int SaveChanges()

@@ -87,7 +87,9 @@ namespace Sardanapal.Service
             IResponse<bool> response = new Response<bool>(serviceName, OperationType.Edit, logger);
             await response.FillAsync(async () =>
             {
-                await using IEFMutationScope mutation = await databaseManager.BeginMutationAsync(ct: ct);
+                await using IDbContextTransaction? transaction = databaseManager.HasActiveTransaction
+                    ? null
+                    : await databaseManager.CreatTransactionAsync(ct);
 
                 TEntity? entity = await repository.FetchAll(ct).AsTracking()
                     .FirstOrDefaultAsync(candidate => candidate.Id.Equals(id), ct);
@@ -105,7 +107,10 @@ namespace Sardanapal.Service
                 }
 
                 await databaseManager.SaveChangesAsync(ct);
-                await mutation.CommitAsync(ct);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(ct);
+                }
 
                 response.Set(StatusCode.Succeeded, true);
             });
@@ -114,7 +119,6 @@ namespace Sardanapal.Service
 
         internal void MapEdit<TEditableVM>(TEditableVM model, TEntity entity)
         {
-            using EFTrackedChanges checkpoint = databaseManager.CaptureTrackedChanges();
             TState? state = entity.State;
             try
             {
@@ -123,8 +127,6 @@ namespace Sardanapal.Service
                 {
                     throw new StateEditNotAllowedException();
                 }
-
-                checkpoint.Accept();
             }
             finally
             {

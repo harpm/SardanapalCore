@@ -10,15 +10,12 @@ public interface IEFDatabaseManager
     bool HasActiveTransaction => false;
     IDbContextTransaction CreatTransaction();
     Task<IDbContextTransaction> CreatTransactionAsync(CancellationToken ct = default);
-    /// <summary>Starts a rollback-safe mutation with change tracker restoration.</summary>
-    Task<IEFMutationScope> BeginMutationAsync(IsolationLevel? isolationLevel = null, CancellationToken ct = default)
-    {
-        throw new NotSupportedException("This database manager does not support rollback-safe mutations.");
-    }
+    /// <summary>Isolation of an existing caller transaction, if known.</summary>
+    IsolationLevel? CurrentTransactionIsolationLevel => null;
 
-    EFTrackedChanges CaptureTrackedChanges()
+    Task<IDbContextTransaction> CreatTransactionAsync(IsolationLevel isolationLevel, CancellationToken ct)
     {
-        throw new NotSupportedException("This database manager does not support change tracker checkpoints.");
+        throw new NotSupportedException("This database manager does not support selecting transaction isolation.");
     }
 
     int SaveChanges();
