@@ -72,6 +72,22 @@ namespace Sardanapal.Ef.Tests.Integration
             Assert.Equal(InvoiceState.Finalized, invoice.State);
         }
 
+        [Fact]
+        public async Task PlainEfCrudCannotBypassStateMachineForStatableEntity()
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            Invoice invoice = await context.Invoices.SingleAsync();
+            IMapper mapper = new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
+            PlainInvoiceService service = new(new(context), new(context), mapper);
+            Assert.Equal(StatusCode.Forbidden, (await service.Edit(invoice.Id, new() { State = InvoiceState.Finalized })).StatusCode);
+            Assert.False((await service.CanDelete(invoice.Id)).Data);
+            Assert.Equal(StatusCode.Forbidden, (await service.Delete(invoice.Id)).StatusCode);
+            Assert.Equal(InvoiceState.Draft, invoice.State);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -493,6 +509,16 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         private sealed class InvoiceRepository(InvoiceContext context) : EFRepositoryBase<InvoiceContext, int, Invoice>(context);
+
+        private sealed class PlainInvoiceService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper)
+            : EFCrudServiceBase<EFDatabaseManager<InvoiceContext>, InvoiceRepository, int, Invoice, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>(manager, repository, mapper, NullLogger.Instance)
+        {
+            protected override string ServiceName => "PlainInvoices";
+            protected override IQueryable<Invoice> Search(IQueryable<Invoice> entities, InvoiceModel searchVM)
+            {
+                return entities;
+            }
+        }
 
         private sealed class InvoiceCrudService(EFDatabaseManager<InvoiceContext> manager, InvoiceRepository repository, IMapper mapper,
             IStateMachineHandler<Invoice, InvoiceState> handler)

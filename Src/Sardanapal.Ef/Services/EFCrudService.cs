@@ -25,6 +25,9 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
     where TNewVM : class, new()
     where TEditableVM : class, new()
 {
+    private static readonly bool _isStatable = typeof(TEntity).GetInterfaces()
+        .Any(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IStatableEntity<>));
+
     protected abstract string ServiceName { get; }
     protected readonly TRepository _repository;
     protected readonly TEFDatabaseManager _dbManager;
@@ -148,7 +151,9 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
 
     protected virtual ValueTask<bool> CanEditEntityAsync(TEntity entity, CancellationToken ct)
     {
-        return ValueTask.FromResult(true);
+        ct.ThrowIfCancellationRequested();
+        // A stateful entity must use a statable service with an injected state machine.
+        return ValueTask.FromResult(!_isStatable);
     }
 
     protected virtual void MapEditableEntity(TEditableVM model, TEntity entity)
@@ -196,7 +201,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
     protected virtual ValueTask<bool> CanDeleteEntityAsync(TEntity entity, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(true);
+        return ValueTask.FromResult(!_isStatable);
     }
 
     public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
