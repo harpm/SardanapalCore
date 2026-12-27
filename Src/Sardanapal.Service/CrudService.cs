@@ -141,12 +141,12 @@ public abstract class CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM
     }
 
     protected Task DeleteWithinPolicyAsync(TKey id, IResponse<bool> result, CancellationToken ct,
-        Func<CancellationToken, Task>? afterDelete = null)
+        Func<CancellationToken, Task>? beforeDelete = null)
     {
         bool hasCustomPolicy = RepositoryMutationPolicy.HasCustomDeletePolicy(GetType(),
             typeof(CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM, TNewVM, TEditableVM>),
             typeof(TKey), typeof(TEntity));
-        return RepositoryMutationPolicy.DeleteAsync(_repository, id, CanDelete, hasCustomPolicy, result, ct, afterDelete);
+        return RepositoryMutationPolicy.DeleteAsync(_repository, id, CanDelete, hasCustomPolicy, result, ct, beforeDelete);
     }
 
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)

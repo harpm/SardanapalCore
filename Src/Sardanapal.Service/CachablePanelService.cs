@@ -142,7 +142,20 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
         await result.FillAsync(() => DeleteWithinPolicyAsync(Id, result, ct,
-            token => _cacheRepository.DeleteAsync(Id, token)));
+            token => InvalidateCacheAsync(Id, token)));
         return result;
+    }
+
+    private async Task InvalidateCacheAsync(TKey id, CancellationToken ct)
+    {
+        try
+        {
+            await _cacheRepository.DeleteAsync(id, ct);
+        }
+        catch (KeyNotFoundException)
+        {
+            // A missing entry is already invalidated. Other cache failures must abort
+            // before the authoritative record is deleted.
+        }
     }
 }

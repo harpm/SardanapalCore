@@ -28,12 +28,14 @@ namespace Sardanapal.Service.Utilities
             ICrudRepository<TKey, TEntity> repository, TKey id,
             Func<TKey, CancellationToken, Task<IResponse<bool>>> canDelete,
             bool hasCustomPolicy, IResponse<bool> result, CancellationToken ct,
-            Func<CancellationToken, Task>? afterDelete = null)
+            Func<CancellationToken, Task>? beforeDelete = null)
             where TKey : IComparable<TKey>, IEquatable<TKey>
             where TEntity : class, IDomainModel, new()
         {
+            bool deleted = false;
             await ExecuteWriteAsync(repository, async token =>
             {
+                deleted = false;
                 IResponse<bool> permission = await canDelete(id, token);
                 if (!permission.IsSuccess)
                 {
@@ -53,13 +55,18 @@ namespace Sardanapal.Service.Utilities
                 }
 
                 token.ThrowIfCancellationRequested();
-                await repository.DeleteAsync(id, token);
-                if (afterDelete is not null)
+                if (beforeDelete is not null)
                 {
-                    await afterDelete(token);
+                    await beforeDelete(token);
                 }
-                result.Set(StatusCode.Succeeded, true);
+                token.ThrowIfCancellationRequested();
+                await repository.DeleteAsync(id, token);
+                deleted = true;
             }, ct);
+            if (deleted)
+            {
+                result.Set(StatusCode.Succeeded, true);
+            }
         }
     }
 }

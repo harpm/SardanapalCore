@@ -97,6 +97,58 @@ namespace Sardanapal.Service.Tests.Unit
             await repository.Received(1).DeleteAsync(1, Arg.Any<CancellationToken>());
         }
 
+        [Fact]
+        public async Task CachedDeleteLeavesAuthoritativeRecordWhenInvalidationFails()
+        {
+            ItemRepository repository = new();
+            ItemRepository cache = new FailingDeleteRepository();
+            await repository.AddAsync(new() { Id = 1, Locked = false });
+            await cache.AddAsync(new() { Id = 1 });
+            Cached service = new(repository, cache, new MapperConfiguration(_ => { }).CreateMapper());
+
+            IResponse<bool> result = await service.Delete(1);
+
+            Assert.Equal(StatusCode.Exception, result.StatusCode);
+            Assert.False(result.Data);
+            Assert.NotNull(await repository.FetchByIdAsync(1));
+            Assert.NotNull(await cache.FetchByIdAsync(1));
+        }
+
+        [Fact]
+        public async Task CachedDeleteSucceedsWhenCacheEntryIsAlreadyAbsent()
+        {
+            ItemRepository repository = new();
+            ItemRepository cache = new();
+            await repository.AddAsync(new() { Id = 1, Locked = false });
+            Cached service = new(repository, cache, new MapperConfiguration(_ => { }).CreateMapper());
+
+            Assert.True((await service.Delete(1)).IsSuccess);
+            Assert.Null(await repository.FetchByIdAsync(1));
+            Assert.Null(await cache.FetchByIdAsync(1));
+        }
+
+        [Fact]
+        public async Task CachedDeleteFailureAfterInvalidationLeavesOnlyCacheMiss()
+        {
+            ItemRepository repository = new FailingDeleteRepository();
+            ItemRepository cache = new();
+            await repository.AddAsync(new() { Id = 1, Locked = false });
+            await cache.AddAsync(new() { Id = 1 });
+            Cached service = new(repository, cache, new MapperConfiguration(_ => { }).CreateMapper());
+
+            Assert.Equal(StatusCode.Exception, (await service.Delete(1)).StatusCode);
+            Assert.NotNull(await repository.FetchByIdAsync(1));
+            Assert.Null(await cache.FetchByIdAsync(1));
+        }
+
+        private sealed class FailingDeleteRepository : ItemRepository
+        {
+            public override Task DeleteAsync(int key, CancellationToken ct = default)
+            {
+                throw new InvalidOperationException("Delete failed.");
+            }
+        }
+
         private sealed class BlockingCrud(ItemRepository repository, IMapper mapper)
             : CrudServiceBase<ItemRepository, int, Item, Model, Model, Model, Model>(
                 repository, mapper, NullLogger.Instance)
@@ -149,7 +201,7 @@ namespace Sardanapal.Service.Tests.Unit
         {
             public bool Locked { get; set; }
         }
-        private sealed class ItemRepository : MemoryRepositoryBase<int, Item>;
+        private class ItemRepository : MemoryRepositoryBase<int, Item>;
 
         private sealed class Crud(ItemRepository repository, IMapper mapper)
             : CrudServiceBase<ItemRepository, int, Item, Model, Model, Model, Model>(repository, mapper, NullLogger.Instance)
