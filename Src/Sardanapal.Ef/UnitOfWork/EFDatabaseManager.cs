@@ -55,6 +55,11 @@ public class EFDatabaseManager<TUnitOfWork> : IEFDatabaseManager
         return new EFMutationScope(transaction, true, null, checkpoint);
     }
 
+    public virtual EFTrackedChanges CaptureTrackedChanges()
+    {
+        return new EFTrackedChanges(_context);
+    }
+
     public virtual int SaveChanges()
     {
         return _context.SaveChanges();

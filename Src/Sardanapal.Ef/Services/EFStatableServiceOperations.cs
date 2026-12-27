@@ -112,31 +112,19 @@ namespace Sardanapal.Service
             return response;
         }
 
-        internal async Task<bool> IsEditStateUnchangedAsync<TEditableVM>(TEditableVM model, TEntity entity, CancellationToken ct)
-        {
-            // Validate on a detached instance first: a rejected edit must not leave
-            // changes to the tracked aggregate that can later be saved by the caller.
-            TEntity preview = await repository.FetchAll(ct).AsNoTracking()
-                .FirstAsync(candidate => candidate.Id.Equals(entity.Id), ct);
-            TState? state = entity.State;
-            if (!EqualityComparer<TState?>.Default.Equals(preview.State, state))
-            {
-                preview.State = state;
-            }
-            mapper.Map(model, preview);
-            return EqualityComparer<TState?>.Default.Equals(preview.State, state);
-        }
-
         internal void MapEdit<TEditableVM>(TEditableVM model, TEntity entity)
         {
+            using EFTrackedChanges checkpoint = databaseManager.CaptureTrackedChanges();
             TState? state = entity.State;
             try
             {
                 mapper.Map(model, entity);
                 if (!EqualityComparer<TState?>.Default.Equals(entity.State, state))
                 {
-                    throw new InvalidOperationException("State cannot be changed through Edit. Use ChangeState.");
+                    throw new StateEditNotAllowedException();
                 }
+
+                checkpoint.Accept();
             }
             finally
             {

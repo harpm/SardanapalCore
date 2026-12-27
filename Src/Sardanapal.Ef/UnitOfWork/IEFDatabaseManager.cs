@@ -16,6 +16,11 @@ public interface IEFDatabaseManager
         throw new NotSupportedException("This database manager does not support rollback-safe mutations.");
     }
 
+    EFTrackedChanges CaptureTrackedChanges()
+    {
+        throw new NotSupportedException("This database manager does not support change tracker checkpoints.");
+    }
+
     int SaveChanges();
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 

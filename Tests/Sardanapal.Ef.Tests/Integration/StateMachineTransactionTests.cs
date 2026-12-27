@@ -75,6 +75,40 @@ namespace Sardanapal.Ef.Tests.Integration
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
+        public async Task RejectedEditMapsOnceAndRestoresActualTrackedInstance(bool panel)
+        {
+            await using SqliteConnection connection = new("Data Source=:memory:");
+            await connection.OpenAsync();
+            DbContextOptions<InvoiceContext> options = await CreateDatabaseAsync(connection);
+            await using InvoiceContext context = new(options);
+            Invoice invoice = await context.Invoices.SingleAsync();
+            invoice.SetLineCount(2); // pending edit, different from database snapshot
+            int calls = 0;
+            IMapper mapper = new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()
+                .ForMember(x => x.State, opt => opt.Ignore())
+                .AfterMap((model, entity) =>
+                {
+                    calls++;
+                    if (entity.Version > 2) entity.ApplyState(InvoiceState.Finalized);
+                })).CreateMapper();
+            var service = CreateService(context, panel, mapperOverride: mapper);
+
+            Assert.Equal(StatusCode.Forbidden, (await service.Edit(invoice.Id, new() { LineCount = 9 })).StatusCode);
+            Assert.Equal(1, calls);
+            Assert.Equal(2, invoice.LineCount);
+            Assert.Equal(InvoiceState.Draft, invoice.State);
+            Assert.Equal(StatusCode.NotExists, (await service.Edit(404, new() { LineCount = 9 })).StatusCode);
+            Assert.Equal(1, calls);
+            await context.SaveChangesAsync();
+            await using InvoiceContext verification = new(options);
+            Invoice persisted = await verification.Invoices.SingleAsync();
+            Assert.Equal(2, persisted.LineCount);
+            Assert.Equal(InvoiceState.Draft, persisted.State);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
         public async Task ChangeStateAndDeleteRespectHandlerPolicies(bool panel)
         {
             await using SqliteConnection connection = new("Data Source=:memory:");
@@ -319,9 +353,9 @@ namespace Sardanapal.Ef.Tests.Integration
         }
 
         private static IStatableCrudService<int, Invoice, InvoiceState, InvoiceModel, InvoiceModel, InvoiceModel, InvoiceModel>
-            CreateService(InvoiceContext context, bool panel, bool failSubscriber = false)
+            CreateService(InvoiceContext context, bool panel, bool failSubscriber = false, IMapper? mapperOverride = null)
         {
-            IMapper mapper = new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
+            IMapper mapper = mapperOverride ?? new MapperConfiguration(cfg => cfg.CreateMap<InvoiceModel, Invoice>()).CreateMapper();
             EFDatabaseManager<InvoiceContext> manager = new(context);
             InvoiceRepository repository = new(context);
             IStateMachineHandler<Invoice, InvoiceState> handler = new InvoiceHandler(context, failAfterWrite: false);

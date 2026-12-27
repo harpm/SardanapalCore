@@ -151,11 +151,6 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
         return ValueTask.FromResult(true);
     }
 
-    protected virtual Task<bool> IsEditStateUnchangedAsync(TEditableVM model, TEntity entity, CancellationToken ct)
-    {
-        return Task.FromResult(true);
-    }
-
     protected virtual void MapEditableEntity(TEditableVM model, TEntity entity)
     {
         _mapper.Map(model, entity);
@@ -176,13 +171,15 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
                     return;
                 }
 
-                if (!await IsEditStateUnchangedAsync(Model, entity, ct))
+                try
+                {
+                    MapEditableEntity(Model, entity);
+                }
+                catch (StateEditNotAllowedException)
                 {
                     result.Set(StatusCode.Forbidden, [], "State cannot be changed through Edit. Use ChangeState.");
                     return;
                 }
-
-                MapEditableEntity(Model, entity);
                 var data = await _repository.UpdateAsync(id, entity, ct);
                 await _dbManager.SaveChangesAsync(ct);
                 result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);

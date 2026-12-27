@@ -56,11 +56,6 @@ namespace Sardanapal.Service
             return _statable.CanDeleteAsync(entity, ct);
         }
 
-        protected override Task<bool> IsEditStateUnchangedAsync(TEditableVM model, TEntity entity, CancellationToken ct)
-        {
-            return _statable.IsEditStateUnchangedAsync(model, entity, ct);
-        }
-
         protected override void MapEditableEntity(TEditableVM model, TEntity entity)
         {
             _statable.MapEdit(model, entity);
