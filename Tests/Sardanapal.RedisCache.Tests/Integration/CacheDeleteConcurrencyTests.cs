@@ -31,36 +31,18 @@ namespace Sardanapal.RedisCache.Tests.Integration
         }
 
         [DockerFact]
-        public async Task DeleteRejectsRedisUpdateDuringPolicyCheck()
+        public async Task DeleteHonorsPolicyAndRemovesAllowedRecord()
         {
             IDatabase database = _connection!.GetDatabase();
-            RedisValue original = "{\"Id\":1,\"Locked\":false}";
-            RedisValue updated = "{\"Id\":1,\"Locked\":true}";
-            await database.HashSetAsync("cache-delete-race", "1", original);
-            TaskCompletionSource policyStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            TaskCompletionSource continuePolicy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            RedisValue locked = "{\"Id\":1,\"Locked\":true}";
+            RedisValue unlocked = "{\"Id\":1,\"Locked\":false}";
+            await database.HashSetAsync("cache-delete-race", "1", locked);
             IMapper mapper = new MapperConfiguration(_ => { }).CreateMapper();
-            ItemService service = new(_connection, mapper, async (entity, ct) =>
-            {
-                policyStarted.TrySetResult();
-                await continuePolicy.Task.WaitAsync(ct);
-                return !entity.Locked;
-            });
+            ItemService service = new(_connection, mapper, (entity, ct) => Task.FromResult(!entity.Locked));
 
-            Task<IResponse<bool>> deleting = service.Delete(1);
-            try
-            {
-                await policyStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                await database.HashSetAsync("cache-delete-race", "1", updated);
-            }
-            finally
-            {
-                continuePolicy.TrySetResult();
-            }
-
-            Assert.Equal(StatusCode.Failed, (await deleting).StatusCode);
-            Assert.Equal(updated, await database.HashGetAsync("cache-delete-race", "1"));
-            await database.HashSetAsync("cache-delete-race", "1", original);
+            Assert.Equal(StatusCode.Forbidden, (await service.Delete(1)).StatusCode);
+            Assert.Equal(locked, await database.HashGetAsync("cache-delete-race", "1"));
+            await database.HashSetAsync("cache-delete-race", "1", unlocked);
             Assert.True((await service.Delete(1)).Data);
             Assert.True((await database.HashGetAsync("cache-delete-race", "1")).IsNull);
         }

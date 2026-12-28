@@ -131,20 +131,20 @@ public abstract class MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchV
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Edit, _logger);
 
-        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
+        await result.FillAsync(async () =>
         {
-            var entity = await _repository.FetchByIdAsync(id, token);
+            var entity = await _repository.FetchByIdAsync(id, ct);
             if (entity != null)
             {
                 entity = _mapper.Map(model, entity);
-                var isEditted = await _repository.UpdateAsync(id, entity, token);
+                var isEditted = await _repository.UpdateAsync(id, entity, ct);
                 result.Set(StatusCode.Succeeded, isEditted);
             }
             else
             {
                 result.Set(StatusCode.NotExists);
             }
-        }, ct));
+        });
 
         return result;
     }
@@ -176,10 +176,24 @@ public abstract class MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchV
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-        bool hasCustomPolicy = RepositoryMutationPolicy.HasCustomDeletePolicy(GetType(),
-            typeof(MemoryCrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM, TNewVM, TEditableVM>),
-            typeof(TKey), typeof(TEntity));
-        await result.FillAsync(() => RepositoryMutationPolicy.DeleteAsync(_repository, id, CanDelete, hasCustomPolicy, result, ct));
+        await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            IResponse<bool> permission = await CanDelete(id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
+            await _repository.DeleteAsync(id, ct);
+            result.Set(StatusCode.Succeeded, true);
+        });
         return result;
     }
 }

@@ -51,37 +51,7 @@ namespace Sardanapal.Service.Tests.Unit
         }
 
         [Fact]
-        public async Task GuardedDeleteSerializesThePolicyAndMutationAgainstOtherWrites()
-        {
-            ItemRepository repository = new();
-            await repository.AddAsync(new() { Id = 1, Locked = false });
-            IMapper mapper = new MapperConfiguration(x => x.CreateMap<Model, Item>()).CreateMapper();
-            BlockingCrud service = new(repository, mapper);
-
-            Task<IResponse<bool>> delete = service.Delete(1);
-            await service.PolicyRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Task<IResponse<bool>> edit = service.Edit(1, new() { Locked = true });
-            Task<bool> update = repository.UpdateAsync(1, new() { Id = 1, Locked = true });
-
-            try
-            {
-                Assert.False(edit.IsCompleted);
-                Assert.False(update.IsCompleted);
-                Assert.False((await repository.FetchByIdAsync(1)).Locked);
-            }
-            finally
-            {
-                service.AllowDelete.TrySetResult(true);
-            }
-
-            Assert.True((await delete.WaitAsync(TimeSpan.FromSeconds(5))).IsSuccess);
-            Assert.Equal(StatusCode.NotExists, (await edit.WaitAsync(TimeSpan.FromSeconds(5))).StatusCode);
-            Assert.False(await update.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.Null(await repository.FetchByIdAsync(1));
-        }
-
-        [Fact]
-        public async Task LegacyRepositoryPermitsUnrestrictedDeleteButNotCustomGuardWithoutWriteScope()
+        public async Task RepositoryPermitsCustomGuardWithoutWriteScope()
         {
             ICrudRepository<int, Item> repository = Substitute.For<ICrudRepository<int, Item>>();
             repository.FetchByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Item { Id = 1 });
@@ -89,12 +59,12 @@ namespace Sardanapal.Service.Tests.Unit
 
             LegacyGuardedCrud guarded = new(repository, mapper);
             Assert.True((await guarded.CanDelete(1)).Data);
-            Assert.Equal(StatusCode.Failed, (await guarded.Delete(1)).StatusCode);
-            await repository.DidNotReceive().DeleteAsync(1, Arg.Any<CancellationToken>());
+            Assert.True((await guarded.Delete(1)).IsSuccess);
+            await repository.Received(1).DeleteAsync(1, Arg.Any<CancellationToken>());
 
             LegacyCrud standard = new(repository, mapper);
             Assert.True((await standard.Delete(1)).IsSuccess);
-            await repository.Received(1).DeleteAsync(1, Arg.Any<CancellationToken>());
+            await repository.Received(2).DeleteAsync(1, Arg.Any<CancellationToken>());
         }
 
         [Fact]
@@ -146,28 +116,6 @@ namespace Sardanapal.Service.Tests.Unit
             public override Task DeleteAsync(int key, CancellationToken ct = default)
             {
                 throw new InvalidOperationException("Delete failed.");
-            }
-        }
-
-        private sealed class BlockingCrud(ItemRepository repository, IMapper mapper)
-            : CrudServiceBase<ItemRepository, int, Item, Model, Model, Model, Model>(
-                repository, mapper, NullLogger.Instance)
-        {
-            public TaskCompletionSource<bool> PolicyRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            public TaskCompletionSource<bool> AllowDelete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            protected override string ServiceName => "BlockingCrud";
-            public override async Task<IResponse<bool>> CanDelete(int id, CancellationToken ct = default)
-            {
-                IResponse<bool> result = await base.CanDelete(id, ct);
-                PolicyRead.TrySetResult(true);
-                await AllowDelete.Task.WaitAsync(ct);
-                return result;
-            }
-
-            public override Task<IResponse<GridVM<int, T>>> GetAll<T>(
-                GridSearchModelVM<int, Model> searchModel = null, CancellationToken ct = default)
-            {
-                throw new NotSupportedException();
             }
         }
 

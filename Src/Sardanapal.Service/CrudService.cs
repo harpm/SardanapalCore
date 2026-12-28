@@ -5,7 +5,6 @@ using Sardanapal.Contract.IModel;
 using Sardanapal.Contract.IRepository;
 using Sardanapal.Contract.IService;
 using Sardanapal.Localization;
-using Sardanapal.Service.Utilities;
 using Sardanapal.ViewModel.Models;
 using Sardanapal.ViewModel.Response;
 
@@ -97,13 +96,13 @@ public abstract class CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Edit, _logger);
 
-        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
+        await result.FillAsync(async () =>
         {
-            var entity = await _repository.FetchByIdAsync(id, token);
+            var entity = await _repository.FetchByIdAsync(id, ct);
             if (entity != null)
             {
                 _mapper.Map<TEditableVM, TEntity>(model, entity);
-                var data = await _repository.UpdateAsync(id, entity, token);
+                var data = await _repository.UpdateAsync(id, entity, ct);
 
                 result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
             }
@@ -111,7 +110,7 @@ public abstract class CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM
             {
                 result.Set(StatusCode.NotExists, [], Messages.NotExist);
             }
-        }, ct));
+        });
 
         return result;
     }
@@ -140,19 +139,27 @@ public abstract class CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM
         return result;
     }
 
-    protected Task DeleteWithinPolicyAsync(TKey id, IResponse<bool> result, CancellationToken ct,
-        Func<CancellationToken, Task>? beforeDelete = null)
-    {
-        bool hasCustomPolicy = RepositoryMutationPolicy.HasCustomDeletePolicy(GetType(),
-            typeof(CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM, TNewVM, TEditableVM>),
-            typeof(TKey), typeof(TEntity));
-        return RepositoryMutationPolicy.DeleteAsync(_repository, id, CanDelete, hasCustomPolicy, result, ct, beforeDelete);
-    }
-
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-        await result.FillAsync(() => DeleteWithinPolicyAsync(id, result, ct));
+        await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            IResponse<bool> permission = await CanDelete(id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
+            await _repository.DeleteAsync(id, ct);
+            result.Set(StatusCode.Succeeded, true);
+        });
         return result;
     }
 }

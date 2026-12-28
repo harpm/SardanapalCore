@@ -232,7 +232,7 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             IResponse<bool> permission = await CanDelete(id, ct);
             if (!permission.IsSuccess)
             {
-                result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
+                permission.ConvertTo<bool>(result);
                 return;
             }
 

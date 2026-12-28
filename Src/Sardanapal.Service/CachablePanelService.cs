@@ -38,15 +38,16 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     {
         IResponse<TKey> result = new Response<TKey>(ServiceName, OperationType.Add, _logger);
 
-        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
+        await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             var entityModel = _mapper.Map<TNewVM, TEntity>(Model);
-            await _repository.AddAsync(entityModel, token);
+            await _repository.AddAsync(entityModel, ct);
 
-            await _cacheRepository.AddAsync(entityModel, token);
+            await _cacheRepository.AddAsync(entityModel, ct);
 
             result.Set(StatusCode.Succeeded, entityModel.Id);
-        }, ct));
+        });
 
         return result;
     }
@@ -125,15 +126,16 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Edit, _logger);
 
-        await result.FillAsync(() => RepositoryMutationPolicy.ExecuteWriteAsync(_repository, async token =>
+        await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             var editedModel = _mapper.Map<TEditableVM, TEntity>(Model);
-            var data = await _repository.UpdateAsync(Id, editedModel, token);
+            var data = await _repository.UpdateAsync(Id, editedModel, ct);
 
-            await _cacheRepository.UpdateAsync(Id, editedModel, token);
+            await _cacheRepository.UpdateAsync(Id, editedModel, ct);
 
             result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
-        }, ct));
+        });
 
         return result;
     }
@@ -141,8 +143,26 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     public override async Task<IResponse<bool>> Delete(TKey Id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-        await result.FillAsync(() => DeleteWithinPolicyAsync(Id, result, ct,
-            token => InvalidateCacheAsync(Id, token)));
+        await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            IResponse<bool> permission = await CanDelete(Id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
+            await InvalidateCacheAsync(Id, ct);
+            ct.ThrowIfCancellationRequested();
+            await _repository.DeleteAsync(Id, ct);
+            result.Set(StatusCode.Succeeded, true);
+        });
         return result;
     }
 

@@ -1,5 +1,6 @@
 using AutoMapper;
 using System.Text.Json;
+using System.Linq.Expressions;
 using StackExchange.Redis;
 using Microsoft.Extensions.Logging;
 using Sardanapal.Contract.IModel;
@@ -11,7 +12,6 @@ using Sardanapal.Localization;
 using Sardanapal.Share.Extensions;
 using Sardanapal.Share.Filters;
 using Sardanapal.Share.Helpers;
-using System.Linq.Expressions;
 
 namespace Sardanapal.RedisCache.Services;
 
@@ -94,21 +94,19 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
 
     public virtual async Task<IResponse<TVM>> Get(TKey id, CancellationToken ct = default)
     {
-        CheckedSnapshotResponse<TVM> result = new(GetType().Name, _logger);
+        Response<TVM> result = new(GetType().Name, OperationType.Fetch, _logger);
 
         await result.FillAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
-            RedisValue snapshot = await GetCurrentDatabase()
+            string item = await GetCurrentDatabase()
                 .HashGetAsync(rKey, new RedisValue(id.ToString()));
             ct.ThrowIfCancellationRequested();
-            string item = snapshot;
 
             if (!string.IsNullOrWhiteSpace(item))
             {
                 TModel model = JsonSerializer.Deserialize<TModel>(item);
                 TVM value = mapper.Map<TVM>(model);
-                result.Snapshot = snapshot;
                 result.Set(StatusCode.Succeeded, value);
             }
             else
@@ -241,21 +239,9 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         return ValueTask.FromResult(true);
     }
 
-    private sealed class CheckedSnapshotResponse<TValue>(string serviceName, ILogger logger)
-        : Response<TValue>(serviceName, OperationType.Fetch, logger)
+    public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
     {
-        // Internal evidence only. Do not expose cached JSON in the public response payload.
-        internal RedisValue Snapshot { get; set; }
-    }
-
-    public virtual Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
-    {
-        return CheckDeletePermission(id, ct);
-    }
-
-    private async Task<IResponse<bool>> CheckDeletePermission(TKey id, CancellationToken ct)
-    {
-        CheckedSnapshotResponse<bool> result = new(ServiceName, _logger);
+        Response<bool> result = new(ServiceName, OperationType.Fetch, _logger);
         return await result.FillAsync(async () =>
         {
             ct.ThrowIfCancellationRequested();
@@ -267,30 +253,8 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
             }
 
             ct.ThrowIfCancellationRequested();
-            RedisValue snapshot;
-            if (visible is CheckedSnapshotResponse<TVM> checkedVisibility && !checkedVisibility.Snapshot.IsNull)
-            {
-                // The normal virtual Get path provides the exact value whose visibility was checked.
-                snapshot = checkedVisibility.Snapshot;
-            }
-            else
-            {
-                // Custom Get implementations can return their own response. Recheck visibility
-                // after capturing the value so the conditional delete cannot use a later record.
-                snapshot = await GetCurrentDatabase().HashGetAsync(rKey, new RedisValue(id.ToString()));
-                IResponse<TVM> rechecked = await Get(id, ct);
-                if (!rechecked.IsSuccess)
-                {
-                    result.Set(rechecked.StatusCode, rechecked.DeveloperMessages, rechecked.UserMessage);
-                    return;
-                }
-                if (rechecked is CheckedSnapshotResponse<TVM> latest && latest.Snapshot != snapshot)
-                {
-                    result.Set(StatusCode.Failed, [], Messages.DeleteConflict);
-                    return;
-                }
-            }
-            string item = snapshot;
+            string item = await GetCurrentDatabase().HashGetAsync(rKey, new RedisValue(id.ToString()));
+            ct.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(item) || JsonSerializer.Deserialize<TModel>(item) is not TModel entity)
             {
                 result.Set(StatusCode.NotExists, [], Messages.NotExist);
@@ -299,29 +263,8 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
 
             bool allowed = await CanDeleteEntityAsync(entity, ct);
             ct.ThrowIfCancellationRequested();
-            if (allowed)
-            {
-                result.Snapshot = snapshot;
-            }
             result.Set(StatusCode.Succeeded, allowed);
         });
-    }
-
-    private static bool CheckDeletionResult(IResponse<bool> permission, IResponse<bool> result)
-    {
-        if (!permission.IsSuccess)
-        {
-            result.Set(permission.StatusCode, permission.DeveloperMessages, permission.UserMessage);
-            return false;
-        }
-
-        if (!permission.Data)
-        {
-            result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
-            return false;
-        }
-
-        return true;
     }
 
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
@@ -329,56 +272,23 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         IResponse<bool> result = new Response<bool>(GetType().Name, OperationType.Delete, _logger);
         return await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             IResponse<bool> permission = await CanDelete(id, ct);
-            if (!CheckDeletionResult(permission, result))
+            if (!permission.IsSuccess)
             {
+                permission.ConvertTo<bool>(result);
                 return;
             }
 
-            RedisValue snapshot;
-            if (permission is CheckedSnapshotResponse<bool> checkedPermission && !checkedPermission.Snapshot.IsNull)
+            if (!permission.Data)
             {
-                snapshot = checkedPermission.Snapshot;
-            }
-            else
-            {
-                // An override may return its own response. Obtain an exact guarded value,
-                // then recheck the custom permission before attempting the conditional remove.
-                IResponse<bool> basePermission = await CheckDeletePermission(id, ct);
-                if (!CheckDeletionResult(basePermission, result))
-                {
-                    return;
-                }
-                snapshot = ((CheckedSnapshotResponse<bool>)basePermission).Snapshot;
-                IResponse<bool> checkedOverride = await CanDelete(id, ct);
-                if (!CheckDeletionResult(checkedOverride, result))
-                {
-                    return;
-                }
-                if (checkedOverride is CheckedSnapshotResponse<bool> latest && latest.Snapshot != snapshot)
-                {
-                    result.Set(StatusCode.Failed, [], Messages.DeleteConflict);
-                    return;
-                }
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
             }
 
             ct.ThrowIfCancellationRequested();
-            // Redis executes the comparison and removal as one operation. An edit that
-            // changes the field after the asynchronous policy check invalidates deletion.
-            const string script = """
-                local current = redis.call('HGET', KEYS[1], ARGV[1])
-                if not current then return 0 end
-                if current ~= ARGV[2] then return -1 end
-                return redis.call('HDEL', KEYS[1], ARGV[1])
-                """;
-            int deleted = (int)await GetCurrentDatabase().ScriptEvaluateAsync(script,
-                [rKey], [new RedisValue(id.ToString()), snapshot]);
-            if (deleted == -1)
-            {
-                result.Set(StatusCode.Failed, [], Messages.DeleteConflict);
-                return;
-            }
-            result.Set(deleted == 1 ? StatusCode.Succeeded : StatusCode.NotExists, deleted == 1);
+            bool deleted = await GetCurrentDatabase().HashDeleteAsync(rKey, new RedisValue(id.ToString()));
+            result.Set(deleted ? StatusCode.Succeeded : StatusCode.NotExists, deleted);
         });
     }
 
