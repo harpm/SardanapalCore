@@ -53,6 +53,20 @@ public class ResourceHelperTests
     }
 
     [Theory]
+    [InlineData("DeleteNotAllowed")]
+    [InlineData("DeleteConflict")]
+    [InlineData("EditNotAllowed")]
+    [InlineData("StateEditNotAllowed")]
+    [InlineData("StateTransitionNotAllowed")]
+    public void WorkflowMessages_ShouldHaveEnglishAndPersianTranslations(string key)
+    {
+        string? english = Messages.ResourceManager.GetString(key, CultureInfo.GetCultureInfo("en"));
+        string? persian = Messages.ResourceManager.GetString(key, CultureInfo.GetCultureInfo("fa-IR"));
+        english.Should().NotBeNullOrWhiteSpace();
+        persian.Should().NotBeNullOrWhiteSpace().And.NotBe(english);
+    }
+
+    [Theory]
     [InlineData(5)]
     [InlineData("abc")]
     public void CreateNotFoundByKeyMessage_ShouldContainTheKey(object key)

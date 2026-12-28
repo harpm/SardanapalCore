@@ -84,11 +84,12 @@ public abstract class RetryCrudServiceBase<TRepository, TKey, TEntity, TListItem
         {
             await RetryHelper.RetryUntilAsync(SecondsBetweenRetries, MaxRetries, async () =>
             {
+                ct.ThrowIfCancellationRequested();
                 var entity = await _repository.FetchByIdAsync(id, ct);
                 if (entity != null)
                 {
                     entity = _mapper.Map(model, entity);
-                    var data = await _repository.UpdateAsync(id, entity);
+                    var data = await _repository.UpdateAsync(id, entity, ct);
                     result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
                 }
                 else
@@ -111,11 +112,22 @@ public abstract class RetryCrudServiceBase<TRepository, TKey, TEntity, TListItem
         {
             await RetryHelper.RetryUntilAsync(SecondsBetweenRetries, MaxRetries, async () =>
             {
-                await _repository.DeleteAsync(id);
-
+                ct.ThrowIfCancellationRequested();
+                IResponse<bool> permission = await CanDelete(id, ct);
+                if (!permission.IsSuccess)
+                {
+                    permission.ConvertTo<bool>(result);
+                    return result.StatusCode != StatusCode.Exception;
+                }
+                if (!permission.Data)
+                {
+                    result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                    return true;
+                }
+                ct.ThrowIfCancellationRequested();
+                await _repository.DeleteAsync(id, ct);
                 result.Set(StatusCode.Succeeded, true);
-
-                return result.IsSuccess;
+                return result.StatusCode != StatusCode.Exception;
             }, ct);
         });
 

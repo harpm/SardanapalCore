@@ -192,4 +192,19 @@
   <data name="RabbitMQMessagePublished" xml:space="preserve">
     <value>Message with Id: '{0}' published successfully on {1}.</value>
   </data>
+  <data name="DeleteConflict" xml:space="preserve">
+    <value>موجودیت هنگام بررسی امکان حذف تغییر کرده است. دوباره تلاش کنید.</value>
+  </data>
+  <data name="DeleteNotAllowed" xml:space="preserve">
+    <value>حذف موجودیت مجاز نیست.</value>
+  </data>
+  <data name="EditNotAllowed" xml:space="preserve">
+    <value>ویرایش موجودیت در وضعیت فعلی مجاز نیست.</value>
+  </data>
+  <data name="StateEditNotAllowed" xml:space="preserve">
+    <value>تغییر وضعیت از طریق Edit مجاز نیست. از ChangeState استفاده کنید.</value>
+  </data>
+  <data name="StateTransitionNotAllowed" xml:space="preserve">
+    <value>تغییر وضعیت درخواستی مجاز نیست.</value>
+  </data>
 </root>

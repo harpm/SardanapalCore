@@ -61,6 +61,33 @@ namespace Sardanapal.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The entity changed while checking deletion. Try again..
+        /// </summary>
+        public static string DeleteConflict {
+            get {
+                return ResourceManager.GetString("DeleteConflict", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The entity cannot be deleted..
+        /// </summary>
+        public static string DeleteNotAllowed {
+            get {
+                return ResourceManager.GetString("DeleteNotAllowed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The entity cannot be edited in its current state..
+        /// </summary>
+        public static string EditNotAllowed {
+            get {
+                return ResourceManager.GetString("EditNotAllowed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Filter bounds for field &apos;{0}&apos; must be convertible to non-null &apos;{1}&apos; values..
         /// </summary>
         public static string FilterBetweenBoundsRequired {
@@ -282,6 +309,24 @@ namespace Sardanapal.Localization {
         public static string RabbitMQMessagePublished {
             get {
                 return ResourceManager.GetString("RabbitMQMessagePublished", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to State cannot be changed through Edit. Use ChangeState..
+        /// </summary>
+        public static string StateEditNotAllowed {
+            get {
+                return ResourceManager.GetString("StateEditNotAllowed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The requested state transition is not allowed..
+        /// </summary>
+        public static string StateTransitionNotAllowed {
+            get {
+                return ResourceManager.GetString("StateTransitionNotAllowed", resourceCulture);
             }
         }
     }

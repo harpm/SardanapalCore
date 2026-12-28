@@ -115,17 +115,51 @@ public abstract class CrudServiceBase<TRepository, TKey, TEntity, TSearchVM, TVM
         return result;
     }
 
+    protected virtual ValueTask<bool> CanDeleteEntityAsync(TEntity entity, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(true);
+    }
+
+    public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
+    {
+        IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Fetch, _logger);
+        await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            TEntity entity = await _repository.FetchByIdAsync(id, ct);
+            if (entity is null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+                return;
+            }
+
+            result.Set(StatusCode.Succeeded, await CanDeleteEntityAsync(entity, ct));
+        });
+        return result;
+    }
+
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-
         await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
+            IResponse<bool> permission = await CanDelete(id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
             await _repository.DeleteAsync(id, ct);
-
             result.Set(StatusCode.Succeeded, true);
         });
-
         return result;
     }
 }

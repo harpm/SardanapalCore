@@ -10,6 +10,8 @@ public interface IStateMachineHandler<TEntity, TState>
 
     ValueTask<bool> CanEditAsync(TEntity entity, CancellationToken cancellationToken = default);
 
+    ValueTask<bool> CanDeleteAsync(TEntity entity, CancellationToken cancellationToken = default);
+
     ValueTask<IReadOnlyList<TState>> GetAvailableInitialStatesAsync(
         TEntity entity, CancellationToken cancellationToken = default);
 

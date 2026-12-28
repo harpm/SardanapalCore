@@ -25,6 +25,9 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
     where TNewVM : class, new()
     where TEditableVM : class, new()
 {
+    private static readonly bool _isStatable = typeof(TEntity).GetInterfaces()
+        .Any(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IStatableEntity<>));
+
     protected abstract string ServiceName { get; }
     protected readonly TRepository _repository;
     protected readonly TEFDatabaseManager _dbManager;
@@ -148,7 +151,9 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
 
     protected virtual ValueTask<bool> CanEditEntityAsync(TEntity entity, CancellationToken ct)
     {
-        return ValueTask.FromResult(true);
+        ct.ThrowIfCancellationRequested();
+        // A stateful entity must use a statable service with an injected state machine.
+        return ValueTask.FromResult(!_isStatable);
     }
 
     protected virtual void MapEditableEntity(TEditableVM model, TEntity entity)
@@ -167,11 +172,19 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
             {
                 if (!await CanEditEntityAsync(entity, ct))
                 {
-                    result.Set(StatusCode.Forbidden, [], "The entity cannot be edited in its current state.");
+                    result.Set(StatusCode.Forbidden, [], Messages.EditNotAllowed);
                     return;
                 }
 
-                MapEditableEntity(Model, entity);
+                try
+                {
+                    MapEditableEntity(Model, entity);
+                }
+                catch (StateEditNotAllowedException)
+                {
+                    result.Set(StatusCode.Forbidden, [], Messages.StateEditNotAllowed);
+                    return;
+                }
                 var data = await _repository.UpdateAsync(id, entity, ct);
                 await _dbManager.SaveChangesAsync(ct);
                 result.Set(data ? StatusCode.Succeeded : StatusCode.Failed, data);
@@ -185,14 +198,53 @@ public abstract class EFCrudServiceBase<TEFDatabaseManager, TRepository, TKey, T
         return result;
     }
 
+    protected virtual ValueTask<bool> CanDeleteEntityAsync(TEntity entity, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(!_isStatable);
+    }
+
+    public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
+    {
+        IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Fetch, _logger);
+        await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            TEntity? entity = await _repository.FetchAll(ct).AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.Id.Equals(id), ct);
+            if (entity is null)
+            {
+                result.Set(StatusCode.NotExists, [], Messages.NotExist);
+                return;
+            }
+
+            result.Set(StatusCode.Succeeded, await CanDeleteEntityAsync(entity, ct));
+        });
+        return result;
+    }
+
     public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
 
         await result.FillAsync(async () =>
         {
-            await _repository.DeleteAsync(id, ct);
+            IResponse<bool> permission = await CanDelete(id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
 
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            await _repository.DeleteAsync(id, ct);
+            await _dbManager.SaveChangesAsync(ct);
             result.Set(StatusCode.Succeeded, true);
         });
 

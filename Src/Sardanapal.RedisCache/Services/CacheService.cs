@@ -1,5 +1,6 @@
 using AutoMapper;
 using System.Text.Json;
+using System.Linq.Expressions;
 using StackExchange.Redis;
 using Microsoft.Extensions.Logging;
 using Sardanapal.Contract.IModel;
@@ -11,7 +12,6 @@ using Sardanapal.Localization;
 using Sardanapal.Share.Extensions;
 using Sardanapal.Share.Filters;
 using Sardanapal.Share.Helpers;
-using System.Linq.Expressions;
 
 namespace Sardanapal.RedisCache.Services;
 
@@ -94,17 +94,19 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
 
     public virtual async Task<IResponse<TVM>> Get(TKey id, CancellationToken ct = default)
     {
-        var result = new Response<TVM>(GetType().Name, OperationType.Fetch, _logger);
+        Response<TVM> result = new(GetType().Name, OperationType.Fetch, _logger);
 
         await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             string item = await GetCurrentDatabase()
                 .HashGetAsync(rKey, new RedisValue(id.ToString()));
+            ct.ThrowIfCancellationRequested();
 
             if (!string.IsNullOrWhiteSpace(item))
             {
-                var model = JsonSerializer.Deserialize<TModel>(item);
-                var value = mapper.Map<TVM>(model);
+                TModel model = JsonSerializer.Deserialize<TModel>(item);
+                TVM value = mapper.Map<TVM>(model);
                 result.Set(StatusCode.Succeeded, value);
             }
             else
@@ -231,23 +233,62 @@ public abstract class CacheService<TModel, TKey, TSearchVM, TVM, TNewVM, TEditab
         });
     }
 
-    public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
+    protected virtual ValueTask<bool> CanDeleteEntityAsync(TModel entity, CancellationToken ct)
     {
-        var result = new Response<bool>(GetType().Name, OperationType.Delete, _logger);
+        ct.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(true);
+    }
 
+    public virtual async Task<IResponse<bool>> CanDelete(TKey id, CancellationToken ct = default)
+    {
+        Response<bool> result = new(ServiceName, OperationType.Fetch, _logger);
         return await result.FillAsync(async () =>
         {
-            var old = await Get(id);
-            if (old.StatusCode == StatusCode.Succeeded)
+            ct.ThrowIfCancellationRequested();
+            IResponse<TVM> visible = await Get(id, ct);
+            if (!visible.IsSuccess)
             {
-                var value = await GetCurrentDatabase()
-                    .HashDeleteAsync(rKey, new RedisValue(id.ToString()));
-                result.Set(StatusCode.Succeeded, value);
+                result.Set(visible.StatusCode, visible.DeveloperMessages, visible.UserMessage);
+                return;
             }
-            else
+
+            ct.ThrowIfCancellationRequested();
+            string item = await GetCurrentDatabase().HashGetAsync(rKey, new RedisValue(id.ToString()));
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(item) || JsonSerializer.Deserialize<TModel>(item) is not TModel entity)
             {
                 result.Set(StatusCode.NotExists, [], Messages.NotExist);
+                return;
             }
+
+            bool allowed = await CanDeleteEntityAsync(entity, ct);
+            ct.ThrowIfCancellationRequested();
+            result.Set(StatusCode.Succeeded, allowed);
+        });
+    }
+
+    public virtual async Task<IResponse<bool>> Delete(TKey id, CancellationToken ct = default)
+    {
+        IResponse<bool> result = new Response<bool>(GetType().Name, OperationType.Delete, _logger);
+        return await result.FillAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            IResponse<bool> permission = await CanDelete(id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
+
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            bool deleted = await GetCurrentDatabase().HashDeleteAsync(rKey, new RedisValue(id.ToString()));
+            result.Set(deleted ? StatusCode.Succeeded : StatusCode.NotExists, deleted);
         });
     }
 

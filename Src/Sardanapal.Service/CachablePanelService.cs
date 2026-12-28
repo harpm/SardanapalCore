@@ -6,6 +6,7 @@ using Sardanapal.Contract.IRepository;
 using Sardanapal.Contract.IService;
 using Sardanapal.Domain.Attributes;
 using Sardanapal.Localization;
+using Sardanapal.Service.Utilities;
 using Sardanapal.ViewModel.Response;
 
 namespace Sardanapal.Service;
@@ -39,6 +40,7 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
 
         await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             var entityModel = _mapper.Map<TNewVM, TEntity>(Model);
             await _repository.AddAsync(entityModel, ct);
 
@@ -126,6 +128,7 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
 
         await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
             var editedModel = _mapper.Map<TEditableVM, TEntity>(Model);
             var data = await _repository.UpdateAsync(Id, editedModel, ct);
 
@@ -140,16 +143,39 @@ public abstract class CachablePanelServiceBase<TRepository, TCacheRepository, TK
     public override async Task<IResponse<bool>> Delete(TKey Id, CancellationToken ct = default)
     {
         IResponse<bool> result = new Response<bool>(ServiceName, OperationType.Delete, _logger);
-
         await result.FillAsync(async () =>
         {
+            ct.ThrowIfCancellationRequested();
+            IResponse<bool> permission = await CanDelete(Id, ct);
+            if (!permission.IsSuccess)
+            {
+                permission.ConvertTo<bool>(result);
+                return;
+            }
+            if (!permission.Data)
+            {
+                result.Set(StatusCode.Forbidden, [], Messages.DeleteNotAllowed);
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
+            await InvalidateCacheAsync(Id, ct);
+            ct.ThrowIfCancellationRequested();
             await _repository.DeleteAsync(Id, ct);
-
-            await _cacheRepository.DeleteAsync(Id, ct);
-
             result.Set(StatusCode.Succeeded, true);
         });
-
         return result;
+    }
+
+    private async Task InvalidateCacheAsync(TKey id, CancellationToken ct)
+    {
+        try
+        {
+            await _cacheRepository.DeleteAsync(id, ct);
+        }
+        catch (KeyNotFoundException)
+        {
+            // A missing entry is already invalidated. Other cache failures must abort
+            // before the authoritative record is deleted.
+        }
     }
 }
