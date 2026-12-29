@@ -7,13 +7,15 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Sardanapal.Http.Service.Middlewares;
+using Sardanapal.Share.Exceptions;
+using Sardanapal.ViewModel.Response;
 using Xunit;
 
 namespace Sardanapal.Http.Service.Tests.Integration;
 
 public class ExceptionMiddlewareTests
 {
-    private static TestServer CreateServer(bool throwException)
+    private static TestServer CreateServer(bool throwException, bool throwConflict = false)
     {
         var builder = new WebHostBuilder()
             .ConfigureServices(s => s.AddLogging())
@@ -22,6 +24,10 @@ public class ExceptionMiddlewareTests
                 app.UseMiddleware<SdHandleExceptionMiddlwere>();
                 app.Run(async ctx =>
                 {
+                    if (throwConflict)
+                    {
+                        throw new SdDataConflictException("Stale version");
+                    }
                     if (throwException)
                     {
                         throw new InvalidOperationException("boom");
@@ -70,5 +76,19 @@ public class ExceptionMiddlewareTests
         document.RootElement.GetProperty("statusCode").GetByte().Should().Be(5);
         document.RootElement.GetProperty("userMessage").GetString().Should().NotBeNullOrEmpty();
         document.RootElement.GetProperty("developerMessages").GetArrayLength().Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Middleware_ShouldReturn409WithConflictResponse_WhenDataConflictThrown()
+    {
+        using TestServer server = CreateServer(throwException: false, throwConflict: true);
+        using HttpClient client = server.CreateClient();
+        using HttpResponseMessage response = await client.GetAsync("/");
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal((byte)StatusCode.Conflict, body.RootElement.GetProperty("statusCode").GetByte());
+        Assert.False(body.RootElement.GetProperty("isSuccess").GetBoolean());
+        Assert.False(string.IsNullOrEmpty(body.RootElement.GetProperty("userMessage").GetString()));
     }
 }

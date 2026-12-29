@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using Sardanapal.Localization;
+using Sardanapal.Share.Exceptions;
 using Sardanapal.ViewModel.Response;
 using Xunit;
 
@@ -129,6 +131,62 @@ public class ResponseTests
 
         // Assert
         result.StatusCode.Should().Be(StatusCode.Canceled);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fill_ShouldMapDataConflictToConflictStatus(bool asyncFill)
+    {
+        IResponse<bool> response = new Response<bool>("Srv", OperationType.Edit, Logger());
+        SdDataConflictException exception = new("Stale version");
+
+        if (asyncFill)
+        {
+            await response.FillAsync(() => throw exception);
+        }
+        else
+        {
+            response.Fill(() => throw exception);
+        }
+
+        Assert.False(response.IsSuccess);
+        Assert.Equal(StatusCode.Conflict, response.StatusCode);
+        Assert.Equal((byte)8, (byte)response.StatusCode);
+        Assert.Equal(OperationType.Edit, response.OperationType);
+        Assert.Equal(Messages.DataConflict, response.UserMessage);
+        Assert.Contains(response.DeveloperMessages, message => message.Contains("Stale version"));
+
+        IResponse<int> converted = new Response<int>(Logger());
+        response.ConvertTo<int>(converted);
+        Assert.Equal(StatusCode.Conflict, converted.StatusCode);
+        Assert.Equal(response.UserMessage, converted.UserMessage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fill_ShouldRunCustomErrorHandlerAndPreserveConflictStatus(bool asyncFill)
+    {
+        IResponse<bool> response = new Response<bool>(Logger());
+        SdDataConflictException exception = new("Stale version");
+        Exception? caught = null;
+
+        if (asyncFill)
+        {
+            await response.FillAsync(() => throw exception, ex =>
+            {
+                caught = ex;
+                return Task.CompletedTask;
+            });
+        }
+        else
+        {
+            response.Fill(() => throw exception, ex => caught = ex);
+        }
+
+        Assert.Same(exception, caught);
+        Assert.Equal(StatusCode.Conflict, response.StatusCode);
     }
 
     [Fact]

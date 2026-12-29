@@ -18,5 +18,6 @@ public enum StatusCode : byte
     NotExists = 4,
     Exception = 5,
     Duplicate = 6,
-    Forbidden = 7
+    Forbidden = 7,
+    Conflict = 8
 }

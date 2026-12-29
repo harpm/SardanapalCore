@@ -1,2 +1,3 @@
 ID,Title,Description,Location
 1,AutoMapper security advisories,"NuGet restore reports high severity advisories GHSA-6vhm-j9h7-f9gh; GHSA-gpwp-5797-mjff; GHSA-rvv3-g6hj-g44x for AutoMapper 13.0.1. Evaluate supported upgrade separately.",Directory.Packages.props
+2,Outdated deletion documentation,"README still describes the removed IRepositoryWriteScope abstraction and Redis Lua-based deletion. Update these sections to match the current non-EF implementations.",README.md

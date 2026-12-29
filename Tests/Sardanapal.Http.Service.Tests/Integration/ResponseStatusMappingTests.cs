@@ -22,6 +22,7 @@ namespace Sardanapal.Http.Service.Tests.Integration
         [InlineData(StatusCode.Forbidden, HttpStatusCode.Forbidden)]
         [InlineData(StatusCode.NotExists, HttpStatusCode.NotFound)]
         [InlineData(StatusCode.Duplicate, HttpStatusCode.Conflict)]
+        [InlineData(StatusCode.Conflict, HttpStatusCode.Conflict)]
         [InlineData(StatusCode.Exception, HttpStatusCode.InternalServerError)]
         [InlineData((StatusCode)255, HttpStatusCode.InternalServerError)]
         public async Task MapsGenericResponsesAndPreservesBody(StatusCode statusCode, HttpStatusCode expected)

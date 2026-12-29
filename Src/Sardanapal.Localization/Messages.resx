@@ -192,6 +192,9 @@
   <data name="RabbitMQMessagePublished" xml:space="preserve">
     <value>Message with Id: '{0}' published successfully on {1}.</value>
   </data>
+  <data name="DataConflict" xml:space="preserve">
+    <value>The entity was modified or deleted by another operation. Reload the data and try again.</value>
+  </data>
   <data name="DeleteConflict" xml:space="preserve">
     <value>The entity changed while checking deletion. Try again.</value>
   </data>
