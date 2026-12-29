@@ -61,6 +61,15 @@ namespace Sardanapal.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The entity was modified or deleted by another operation. Reload the data and try again..
+        /// </summary>
+        public static string DataConflict {
+            get {
+                return ResourceManager.GetString("DataConflict", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The entity changed while checking deletion. Try again..
         /// </summary>
         public static string DeleteConflict {

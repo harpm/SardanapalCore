@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Sardanapal.Localization;
+using Sardanapal.Share.Exceptions;
 using Sardanapal.ViewModel.Response;
 
 namespace Sardanapal.Http.Service.Middlewares;
@@ -40,8 +41,17 @@ public class SdHandleExceptionMiddlwere
 
     private async Task HandleExceptionAsync(HttpContext context, Exception ex)
     {
-        _logger.LogError(ex, "Unhandled exception for {Method} {Path}",
-            context.Request.Method, context.Request.Path);
+        bool isConflict = ex is SdDataConflictException;
+        if (isConflict)
+        {
+            _logger.LogWarning(ex, "Data conflict for {Method} {Path}",
+                context.Request.Method, context.Request.Path);
+        }
+        else
+        {
+            _logger.LogError(ex, "Unhandled exception for {Method} {Path}",
+                context.Request.Method, context.Request.Path);
+        }
 
         if (context.Response.HasStarted)
         {
@@ -50,10 +60,11 @@ public class SdHandleExceptionMiddlwere
         }
 
         var response = new Response<object>(nameof(SdHandleExceptionMiddlwere), _logger);
-        response.Set(StatusCode.Exception, ex, Messages.InternalError);
+        response.Set(isConflict ? StatusCode.Conflict : StatusCode.Exception, ex,
+            isConflict ? Messages.DataConflict : Messages.InternalError);
 
         context.Response.Clear();
-        context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+        context.Response.StatusCode = (int)(isConflict ? HttpStatusCode.Conflict : HttpStatusCode.InternalServerError);
         context.Response.ContentType = "application/json; charset=utf-8";
 
         await JsonSerializer.SerializeAsync(context.Response.Body, response, _jsonOptions);

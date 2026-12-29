@@ -1,7 +1,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using Sardanapal.Contract.IModel;
-using Sardanapal.Contract.IRepository;
 using Sardanapal.Localization;
 
 namespace Sardanapal.Ef.Repository;
@@ -64,7 +63,8 @@ public abstract class EFRepositoryBase<TContext, TKey, TModel> : IEFCrudReposito
     public async Task<TModel> FetchByIdAsync(TKey id, CancellationToken ct = default)
     {
         EnsureNotNullReference(id);
-        return await GetInternalQuery().Where(x => x.Id.Equals(id)).FirstOrDefaultAsync();
+        return await GetInternalQuery().Where(x => x.Id.Equals(id))
+            .FirstOrDefaultAsync(ct);
     }
 
     public bool Update(TKey key, TModel model, CancellationToken ct = default)
@@ -88,7 +88,10 @@ public abstract class EFRepositoryBase<TContext, TKey, TModel> : IEFCrudReposito
     public void Delete(TKey key, CancellationToken ct = default)
     {
         EnsureNotNullReference(key);
-        var deletingEntry = this.FetchById(key);
+        ct.ThrowIfCancellationRequested();
+        TModel? deletingEntry = GetInternalQuery()
+            .AsTracking()
+            .FirstOrDefault(x => x.Id.Equals(key));
         if (deletingEntry == null) throw new KeyNotFoundException(ResourceHelper.CreateNotFoundByKeyMessage(key));
         _unitOfWork.Set<TModel>().Remove(deletingEntry);
     }
@@ -96,7 +99,10 @@ public abstract class EFRepositoryBase<TContext, TKey, TModel> : IEFCrudReposito
     public async Task DeleteAsync(TKey key, CancellationToken ct = default)
     {
         EnsureNotNullReference(key);
-        var deletingEntry = await this.FetchByIdAsync(key);
+        ct.ThrowIfCancellationRequested();
+        TModel? deletingEntry = await GetInternalQuery()
+            .AsTracking()
+            .FirstOrDefaultAsync(x => x.Id.Equals(key), ct);
         if (deletingEntry == null) throw new KeyNotFoundException(ResourceHelper.CreateNotFoundByKeyMessage(key));
         _unitOfWork.Set<TModel>().Remove(deletingEntry);
     }
@@ -104,26 +110,37 @@ public abstract class EFRepositoryBase<TContext, TKey, TModel> : IEFCrudReposito
     public void DeleteRange(IEnumerable<TKey> keys, CancellationToken ct = default)
     {
         EnsureNotNullCollection(keys);
-
-        var query = _unitOfWork.Set<TModel>()
-            .Where(x => keys.Contains(x.Id));
-
+        ct.ThrowIfCancellationRequested();
+        TKey[] ids = keys.ToArray();
+        IQueryable<TModel> query = GetInternalQuery()
+            .Where(x => ids.Contains(x.Id));
+        if (typeof(IConsistentEntityModelBase).IsAssignableFrom(typeof(TModel)))
+        {
+            _unitOfWork.Set<TModel>().RemoveRange(query.AsTracking().ToList());
+            return;
+        }
         if (typeof(ILogicalEntityModel).IsAssignableFrom(typeof(TModel)))
             SoftDelete(query);
         else
             query.ExecuteDelete();
     }
 
-    public Task DeleteRangeAsync(IEnumerable<TKey> keys, CancellationToken ct = default)
+    public async Task DeleteRangeAsync(IEnumerable<TKey> keys, CancellationToken ct = default)
     {
         EnsureNotNullCollection(keys);
-
-        var query = _unitOfWork.Set<TModel>()
-            .Where(x => keys.Contains(x.Id));
-
+        ct.ThrowIfCancellationRequested();
+        TKey[] ids = keys.ToArray();
+        IQueryable<TModel> query = GetInternalQuery()
+            .Where(x => ids.Contains(x.Id));
+        if (typeof(IConsistentEntityModelBase).IsAssignableFrom(typeof(TModel)))
+        {
+            _unitOfWork.Set<TModel>().RemoveRange(await query.AsTracking().ToListAsync(ct));
+            return;
+        }
         if (typeof(ILogicalEntityModel).IsAssignableFrom(typeof(TModel)))
-            return SoftDeleteAsync(query);
-        return query.ExecuteDeleteAsync(ct);
+            await SoftDeleteAsync(query, ct);
+        else
+            await query.ExecuteDeleteAsync(ct);
     }
 
     private void SoftDelete(IQueryable<TModel> query)
@@ -132,10 +149,10 @@ public abstract class EFRepositoryBase<TContext, TKey, TModel> : IEFCrudReposito
             x => ((ILogicalEntityModel)x).IsDeleted, true));
     }
 
-    private Task SoftDeleteAsync(IQueryable<TModel> query)
+    private Task SoftDeleteAsync(IQueryable<TModel> query, CancellationToken ct)
     {
         return query.ExecuteUpdateAsync(s => s.SetProperty(
-            x => ((ILogicalEntityModel)x).IsDeleted, true));
+            x => ((ILogicalEntityModel)x).IsDeleted, true), ct);
     }
 
     protected void EnsureNotNullReference<T>(T values, CancellationToken ct = default)

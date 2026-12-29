@@ -192,6 +192,9 @@
   <data name="RabbitMQMessagePublished" xml:space="preserve">
     <value>Message with Id: '{0}' published successfully on {1}.</value>
   </data>
+  <data name="DataConflict" xml:space="preserve">
+    <value>رکورد توسط عملیات دیگری تغییر کرده یا حذف شده است. داده‌ها را دوباره بارگیری کرده و مجدداً تلاش کنید.</value>
+  </data>
   <data name="DeleteConflict" xml:space="preserve">
     <value>موجودیت هنگام بررسی امکان حذف تغییر کرده است. دوباره تلاش کنید.</value>
   </data>

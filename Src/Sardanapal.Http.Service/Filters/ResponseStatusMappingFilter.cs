@@ -46,6 +46,7 @@ namespace Sardanapal.Http.Service.Filters
                 case StatusCode.NotExists:
                     return StatusCodes.Status404NotFound;
                 case StatusCode.Duplicate:
+                case StatusCode.Conflict:
                     return StatusCodes.Status409Conflict;
                 case StatusCode.Exception:
                     return StatusCodes.Status500InternalServerError;

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Sardanapal.Localization;
+using Sardanapal.Share.Exceptions;
 using Sardanapal.Share.Extensions;
 
 #if !DEBUG
@@ -34,7 +35,7 @@ public interface IResponse<TValue> : IResponse
 
     IResponse<TValue> Fill(Action body, Action<Exception> onError);
     Task<IResponse<TValue>> FillAsync(Func<Task> body, Func<Exception, Task> onError);
-
+    void CopyTo(IResponse<TValue> response);
 }
 
 public class Response<TValue> : IResponse<TValue>
@@ -153,6 +154,10 @@ public class Response<TValue> : IResponse<TValue>
             this._logger?.LogWarning(ex, Messages.OperationCancelled);
             this.Set(StatusCode.Canceled, [], Messages.OperationCancelled);
         }
+        catch (SdDataConflictException ex)
+        {
+            SetConflict(ex);
+        }
         catch (Exception ex)
         {
             this._logger?.LogError(ex, Messages.InternalError);
@@ -174,6 +179,10 @@ public class Response<TValue> : IResponse<TValue>
         {
             this._logger?.LogWarning(ex, Messages.OperationCancelled);
             this.Set(StatusCode.Canceled, [], Messages.OperationCancelled);
+        }
+        catch (SdDataConflictException ex)
+        {
+            SetConflict(ex);
         }
         catch (Exception ex)
         {
@@ -197,6 +206,11 @@ public class Response<TValue> : IResponse<TValue>
             this._logger?.LogWarning(ex, Messages.OperationCancelled);
             this.Set(StatusCode.Canceled, [], Messages.OperationCancelled);
         }
+        catch (SdDataConflictException ex)
+        {
+            onError(ex);
+            SetConflict(ex);
+        }
         catch (Exception ex)
         {
             onError(ex);
@@ -218,12 +232,33 @@ public class Response<TValue> : IResponse<TValue>
             this._logger?.LogWarning(ex, Messages.OperationCancelled);
             this.Set(StatusCode.Canceled, [], Messages.OperationCancelled);
         }
+        catch (SdDataConflictException ex)
+        {
+            await onError(ex);
+            SetConflict(ex);
+        }
         catch (Exception ex)
         {
             await onError(ex);
         }
 
         return result;
+    }
+
+    private void SetConflict(SdDataConflictException ex)
+    {
+        _logger?.LogWarning(ex, Messages.DataConflict);
+        Set(StatusCode.Conflict, ex, Messages.DataConflict);
+    }
+
+    public void CopyTo(IResponse<TValue> response)
+    {
+        response.StatusCode = this.StatusCode;
+        response.ServiceName = this.ServiceName;
+        response.OperationType = this.OperationType;
+        response.Data = this.Data;
+        response.UserMessage = this.UserMessage;
+        response.DeveloperMessages = this.DeveloperMessages;
     }
 }
 

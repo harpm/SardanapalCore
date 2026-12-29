@@ -1,9 +1,13 @@
 
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Sardanapal.Contract.IModel;
 using Sardanapal.Domain.Config;
+using Sardanapal.Localization;
+using Sardanapal.Share.Exceptions;
 
 namespace Sardanapal.Ef.UnitOfWork;
 
@@ -33,6 +37,17 @@ public abstract class SardanapalUnitOfWork : DbContext, ISdUnitOfWork
         }
 
         base.OnModelCreating(builder);
+
+        foreach (IMutableEntityType entityType in builder.Model.GetEntityTypes().ToArray())
+        {
+            if (typeof(IConsistentEntityModelBase).IsAssignableFrom(entityType.ClrType))
+            {
+                builder.Entity(entityType.ClrType)
+                    .Property<long>(nameof(IConsistentEntityModelBase.Version))
+                    .IsConcurrencyToken()
+                    .ValueGeneratedNever();
+            }
+        }
     }
 
     public virtual void ApplySoftDeleteFilter<T>(EntityTypeBuilder<T> entity)
@@ -82,6 +97,21 @@ public abstract class SardanapalUnitOfWork : DbContext, ISdUnitOfWork
                 entry.State = EntityState.Modified;
             }
 
+            if (entry.Entity is IConsistentEntityModelBase)
+            {
+                PropertyEntry version = entry.Property(nameof(IConsistentEntityModelBase.Version));
+                if (entry.State == EntityState.Added)
+                {
+                    version.CurrentValue = 1L;
+                }
+                else if (entry.State == EntityState.Modified)
+                {
+                    // Keep the original value for EF's conditional UPDATE predicate.
+                    version.CurrentValue = checked((long)version.OriginalValue! + 1);
+                    version.IsModified = true;
+                }
+            }
+
             var auditInterface = entityType.GetInterfaces()
                 .FirstOrDefault(i => i.IsGenericType
                     && i.GetGenericTypeDefinition() == typeof(IEntityModel<,>));
@@ -113,6 +143,30 @@ public abstract class SardanapalUnitOfWork : DbContext, ISdUnitOfWork
                     }
                 }
             }
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        try
+        {
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is IConsistentEntityModelBase))
+        {
+            throw new SdDataConflictException(Messages.DataConflict, ex);
+        }
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is IConsistentEntityModelBase))
+        {
+            throw new SdDataConflictException(Messages.DataConflict, ex);
         }
     }
 

@@ -49,6 +49,7 @@ These byte enums classify the outcome and purpose of a service operation. Their 
 | `Exception` | 5 | An exception occurred during execution. |
 | `Duplicate` | 6 | A duplicate was encountered. |
 | `Forbidden` | 7 | The operation is forbidden. |
+| `Conflict` | 8 | The entity was modified or deleted by another operation. |
 
 | Operation type | Value | Meaning |
 | --- | ---: | --- |
@@ -105,7 +106,7 @@ The response framework uses this method to populate `DeveloperMessages`. These d
 | `UserMessage` | User-facing message. |
 | `Data` | Typed payload on `IResponse<TValue>`. |
 
-Use `Fill` for synchronous work and `FillAsync` for asynchronous work. Call `Set` explicitly for each expected outcome. These helpers translate cancellation into `Canceled` and other exceptions into `Exception`, with logging through the supplied `ILogger`. Overloads with an error callback support custom exception handling while retaining cancellation handling.
+Use `Fill` for synchronous work and `FillAsync` for asynchronous work. Call `Set` explicitly for each expected outcome. These helpers translate cancellation into `Canceled`, `DataConflictException` into `Conflict`, and other exceptions into `Exception`, with logging through the supplied `ILogger`. Overloads with an error callback support custom exception handling while retaining cancellation and conflict handling.
 
 ```csharp
 using Sardanapal.ViewModel.Response;
@@ -212,6 +213,36 @@ public class Order : LogicalEntityModel<int, Guid>
 ```
 
 Use `LogicalBaseEntityModel<TKey>` for identified entities and `LogicalEntityModel<TKey, TUserKey>` when audit properties are required. `SardanapalUnitOfWork` applies a global filter excluding deleted entities and changes tracked deletes into updates that set `IsDeleted` to true. To inspect deleted records intentionally, use EF Core's `IgnoreQueryFilters()` on the relevant query. Custom persistence implementations must implement the logical-delete behavior themselves.
+
+#### Consistent entity models (optimistic concurrency)
+
+**Packages:** `Sardanapal.Contract`, `Sardanapal.Domain`, `Sardanapal.Ef`
+
+`IConsistentEntityModelBase` adds a `long Version` property to any domain model. Use one of the following opt-in abstract classes or implement the interface on an existing model:
+
+| Abstract class | Includes |
+| --- | --- |
+| `ConsistentEntityModelBase<TKey>` | Identity and version |
+| `ConsistentEntityModel<TKey, TUserKey>` | Identity, audit properties, and version |
+| `ConsistentLogical<TKey>` | Identity, soft deletion, and version |
+| `ConsistentLogicalEntityModel<TKey, TUserKey>` | Identity, audit properties, soft deletion, and version |
+
+```csharp
+using Sardanapal.Domain.Model;
+
+public class Product : ConsistentLogicalEntityModel<int, Guid>
+{
+    public string Name { get; set; } = string.Empty;
+}
+```
+
+`SardanapalUnitOfWork` configures `Version` as an application-managed EF Core concurrency token, initializes inserts to version `1`, and increments it from the original tracked value on every update, including soft deletion. EF includes the original version in its update and delete predicates. When the expected row no longer matches, the unit of work throws `Sardanapal.Share.Exceptions.DataConflictException`; `Response.Fill` and `FillAsync` translate it into `StatusCode.Conflict` (HTTP 409). Reload the entity before retrying instead of overwriting its original version.
+
+For consistent entities, repositories load deletion targets with tracking enabled and call `Remove` or `RemoveRange`. EF Core retains the original version of any returned entity already in the change tracker. At save time, the database atomically evaluates both key and original version in the mutation predicate (for example, `DELETE FROM Product WHERE Id = @id AND Version = @originalVersion`). A zero-row mutation raises a conflict. Soft deletion uses an equivalent conditional update that also increments the version. A row absent from the deletion query is treated as not found for a single deletion and skipped for a range deletion. Transaction ownership is unchanged.
+
+For existing database tables adopting this abstraction, create a migration adding the non-null `Version` column and initialize existing rows to `1`.
+
+Concurrency protection applies to tracked writes through `SardanapalUnitOfWork`. Direct SQL or EF bulk updates, plain `DbContext` implementations, Redis, memory repositories, and stale client edits across separate requests are not automatically protected.
 
 ### 8. `GridVM`, `IGridSearchVM`, `GridSearchModelVM<TKey>` and `GridSearchModelVM<TKey, TSearchVM>`
 
@@ -411,7 +442,7 @@ The interface concerns model configuration. Transaction and persistence operatio
 
 **Package** `Sardanapal.Ef` · **Namespace** `Sardanapal.Ef.UnitOfWork`
 
-This abstract `DbContext` implements `ISdUnitOfWork`. It registers concrete domain models discovered in the derived context's assembly, looks for fluent configuration in each model's assembly, applies soft-delete query filters, and fills audit properties when changes are saved.
+This abstract `DbContext` implements `ISdUnitOfWork`. It registers concrete domain models discovered in the derived context's assembly, looks for fluent configuration in each model's assembly, applies soft-delete query filters, configures optimistic concurrency for consistent entities, and fills audit properties and versions when changes are saved.
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -786,7 +817,7 @@ The attribute resolves the registered validation service from request services. 
 
 **Package** `Sardanapal.Http.Service` · **Namespace** `Sardanapal.Http.Service.Middlewares`
 
-An ASP.NET Core middleware that catches otherwise unhandled request-pipeline exceptions. It logs the exception and writes an HTTP 500 JSON response containing `Response<object>` with `StatusCode.Exception` and a localized internal-error user message. Exceptions also populate developer diagnostics. Client-aborted cancellation is logged as a warning. If a response has already started, the middleware throws an exception because it cannot replace the response.
+An ASP.NET Core middleware that catches otherwise unhandled request-pipeline exceptions. It logs the exception and writes an HTTP 500 JSON response containing `Response<object>` with `StatusCode.Exception` and a localized internal-error user message. A `DataConflictException` produces HTTP 409 with `StatusCode.Conflict` and a localized conflict message instead. Exceptions also populate developer diagnostics. Client-aborted cancellation is logged as a warning. If a response has already started, the middleware throws an exception because it cannot replace the response.
 
 Register it early enough to wrap middleware and endpoints whose exceptions you want handled.
 
@@ -876,7 +907,7 @@ builder.Services.AddControllers().AddSardanapalResponseStatusMapping();
 | `Failed`, `Canceled` | 400 |
 | `Forbidden` | 403 |
 | `NotExists` | 404 |
-| `Duplicate` | 409 |
+| `Duplicate`, `Conflict` | 409 |
 | `Exception` | 500 |
 
 Return the response as an action result without explicitly setting the HTTP status, for example `return new ObjectResult(result);`. The filter handles `ObjectResult` and `JsonResult` containing `IResponse` and honors explicit HTTP statuses. Add `[SkipResponseStatusMapping]` from `Sardanapal.Http.Service.Filters` to opt out for a controller or action.
@@ -913,7 +944,7 @@ For generic CRUD, retry, memory and cached panel services, repositories with cus
 
 Cached panel deletion invalidates the cache entry before deleting the authoritative record, inside its repository write scope when available. An already missing cache entry is harmless; other invalidation errors abort deletion. If the authoritative delete fails afterward, a cache miss safely falls back to the authoritative repository. Cached panel add/edit operations share the same source scope, and reads do not populate the cache; external cache writers must respect the same ordering. This does not pretend a distributed transaction exists across independent stores.
 
-EF deletion evaluates the fresh persisted policy, removes the row, and saves changes without opening, validating the isolation of, or committing an explicit transaction. The caller owns transaction selection and any concurrency strategy needed to make the policy check and removal atomic; without such protection, a concurrent writer can change the entity between them. Related policy reads must participate in the caller's chosen concurrency boundary. Database constraints and concurrency tokens remain necessary for integrity across independent writers.
+EF deletion evaluates the policy and saves changes without opening, validating the isolation of, or committing an explicit transaction. For entities implementing `IConsistentEntityModelBase`, the unit of work deletes or soft-deletes using the original tracked version as an atomic SQL predicate. A concurrent modification after that version was tracked returns `Conflict`. The non-tracking `CanDelete` query does not itself establish a tracked version; callers needing to protect the policy's snapshot or related data must choose an appropriate concurrency boundary. Database constraints and concurrency tokens remain necessary for integrity across independent writers.
 
 **Caller-owned unit of work:** Check `IResponse.IsSuccess` before continuing. A failed operation may leave pending changes in the EF ChangeTracker even if its database transaction rolled back. Services do not restore the tracker or roll back the caller's transaction. On failure, stop the write sequence and roll back/dispose the caller's transaction and DbContext as applicable. If intentionally continuing with the same DbContext, the caller is responsible for recovering its tracked changes. Use an outer transaction for operations that need to succeed or fail together.
 
