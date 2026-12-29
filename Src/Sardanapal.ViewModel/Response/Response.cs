@@ -254,6 +254,8 @@ public class Response<TValue> : IResponse<TValue>
     public void CopyTo(IResponse<TValue> response)
     {
         response.StatusCode = this.StatusCode;
+        response.ServiceName = this.ServiceName;
+        response.OperationType = this.OperationType;
         response.Data = this.Data;
         response.UserMessage = this.UserMessage;
         response.DeveloperMessages = this.DeveloperMessages;
